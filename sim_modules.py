@@ -1371,10 +1371,12 @@ class RetentionPolicy:
     ``event_window`` is kept on *each* side of a detected swap. Snapshots
     newer than one window are always held, because a swap detected later
     still needs its run-up. Set ``keep_all`` to restore the old behaviour of
-    keeping every snapshot.
+    keeping every snapshot, or ``newest_only`` to keep just the snapshot a
+    resume needs; swaps are then still recorded in the analysis record.
     """
 
     keep_all: bool = False
+    newest_only: bool = False
     # Simulation time kept on each side of a detected swap.
     event_window: int = 1_000_000
     # Width of the moving average applied before thresholding, in samples.
@@ -2229,6 +2231,11 @@ class _CheckpointRetention:
         if self.policy.keep_all:
             return []
         self._pending.append((int(timestep), Path(path)))
+        if self.policy.newest_only:
+            # Pruning ignores swaps here, and detection over the whole
+            # history is the costliest step of a sample, so finish() alone
+            # records them.
+            return self._prune(timesteps, patches)
         interval = max(1, int(self.policy.detect_every))
         if self._since_detection is None or self._since_detection >= interval:
             self._since_detection = 0
@@ -2260,6 +2267,8 @@ class _CheckpointRetention:
         self.events = np.union1d(self.events, detected)
 
     def _survives(self, timestep, newest_timestep):
+        if self.policy.newest_only:
+            return timestep >= newest_timestep
         window = int(self.policy.event_window)
         if timestep >= newest_timestep - window:
             return True
