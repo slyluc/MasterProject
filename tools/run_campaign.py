@@ -11,18 +11,20 @@ A child that stops with an error is started again from its newest checkpoint, up
 --max-attempts times. That is exact: checkpoints hold the random state, and at most one tracking
 interval (10,000 steps) is repeated. Children run at below-normal priority.
 
-The 2026-11-09 campaign (see CAMPAIGN_GROUPS and RESEARCH_LOG.md) is the default.
+--campaign picks the run list (see CAMPAIGNS and RESEARCH_LOG.md); the 2026-11-09 campaign is
+the default.
 
-Preview: python tools/run_campaign.py --dry-run
-Start:   python tools/run_campaign.py --detach
-Status:  python tools/run_campaign.py --status E:/MasterProject/checkpoints/<campaign>
-Stop:    python tools/run_campaign.py --stop E:/MasterProject/checkpoints/<campaign>
-Resume:  python tools/run_campaign.py --resume E:/MasterProject/checkpoints/<campaign> --detach
+Preview: python tools/run_campaign.py --campaign grid_s1 --output-root ROOT --dry-run
+Start:   python tools/run_campaign.py --campaign grid_s1 --output-root ROOT --slots 90 --detach
+Status:  python tools/run_campaign.py --status ROOT
+Stop:    python tools/run_campaign.py --stop ROOT
+Resume:  python tools/run_campaign.py --resume ROOT --slots 90 --detach
 
---detach starts the scheduler through WMI, so it is not a child of this terminal or editor and
-keeps running when they close. Without it the scheduler runs in the foreground; Ctrl+C stops it
-and its runs, and --resume continues them. Change the number of slots of a running scheduler by
-writing a number to <campaign>/SLOTS.
+--detach starts the scheduler outside this terminal (through WMI on Windows, in a new session
+on Linux), so it keeps running when the terminal or editor closes. Without it the scheduler runs
+in the foreground; Ctrl+C stops it and its runs, and --resume continues them. Change the number
+of slots of a running scheduler by writing a number to ROOT/SLOTS. On Linux --output-root is
+required, and children run at nice 10.
 """
 
 import argparse
@@ -46,10 +48,12 @@ import sim_modules as MS  # noqa: E402
 
 
 CHECKPOINTS = PROJECT_ROOT / "checkpoints"
-DEFAULT_PARENT = Path("E:/MasterProject/checkpoints")
+# Windows only; on Linux the campaign folder must be given with --output-root.
+DEFAULT_PARENT = Path("E:/MasterProject/checkpoints") if os.name == "nt" else None
 PLAN, STATUS, LOG = "campaign_plan.json", "campaign_status.json", "campaign.log"
 STOP_FILE, SLOTS_FILE = "STOP", "SLOTS"
-# Past seed roots: 6767 grid, 6768 alpha r1, 6769 alpha r2, 6770 gamma swap, 6771 fresh r3-r5.
+# Past seed roots: 6767 grid, 6768 alpha r1, 6769 alpha r2, 6770 gamma swap, 6771 fresh r3-r5,
+# 6772 campaign of 2026-11-09. CAMPAIGNS below lists the seed root of each later campaign.
 SEED_ROOT = 6772
 # Measured on this PC: about 5M steps per hour per run with 16 runs at once (RESEARCH_LOG.md).
 STEPS_PER_HOUR_PER_RUN = 5_000_000
@@ -190,6 +194,85 @@ def campaign_groups():
     return groups, SOURCES
 
 
+# ------------------------------------------------------------- campaigns of 2026-12-02 (server)
+
+GRID_P = (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4)
+GRID_GAMMA = (0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1)
+# The grid needs only the S, P and boundary series; the newest snapshot is kept for resuming.
+NEWEST_ONLY = {"retention": {"newest_only": True}}
+# Long runs keep a short window of snapshots around each detected switch (about 17 MB a
+# switch) so the lattices of many rises and collapses can be studied later.
+SWITCH_WINDOWS = {"retention": {"event_window": 250_000}}
+# Open-ended: far beyond what is meant to run; stop with --stop and continue with --resume.
+OPEN_ENDED = 1_000_000_000
+
+
+def grid_groups(seed_index):
+    """One seed of the gamma x p grid, for both cycle rules, interleaved so both advance."""
+    runs = [{"label": f"{rule}_g{gamma:g}_p{p:g}", "mode": "fresh", "T": 100_000_000,
+             "config": _fresh(p, gamma, **cycles, **NEWEST_ONLY)}
+            for gamma in GRID_GAMMA for p in GRID_P
+            for rule, cycles in (("noshort", NO_SHORT), ("allcyc", ALL_CYCLES))]
+    return [{
+        "group": f"grid_s{seed_index}",
+        "question": "Where in (gamma, p) is the high state reached, and how does its level, "
+                    "the low level and the time spent high change, with cycles of length 2-6 "
+                    "rejected and with all cycles allowed? Refines D2, D5, D6, D16, D21.",
+        "design": f"seed {seed_index} of 2: fresh from one species, alpha = 0.0125, 100M, "
+                  f"p in {list(GRID_P)}, gamma in {list(GRID_GAMMA)}, both cycle rules; "
+                  "S, patches and boundary lengths every 10,000 steps",
+        "runs": runs,
+    }], {}
+
+
+def measure_groups():
+    """Long runs for the (S, F) drift model: switch statistics, drift, noise, p and gamma."""
+    def runs(gamma, p, seeds):
+        return [{"label": f"g{gamma:g}_p{p:g}_s{index}", "mode": "fresh", "T": OPEN_ENDED,
+                 "config": _fresh(p, gamma, **NO_SHORT, **SWITCH_WINDOWS)}
+                for index in range(1, seeds + 1)]
+    return [{
+        "group": "reference",
+        "question": "Q8: are dwell times exponential, how long are transits, do rises and "
+                    "collapses take different paths in (S, F), and what are the drift f(S, F) "
+                    "and noise sigma^2 per arrival?",
+        "design": "gamma = 0.03, p = 0.3 (parent B's setting, which switches often), cycles "
+                  "2-6 rejected, alpha = 0.0125, 20 fresh seeds, open-ended",
+        "runs": runs(0.03, 0.3, 20),
+    }, {
+        "group": "p_ladder",
+        "question": "How do S_low, S_high, F_low, F_high, the switching rates and the barrier "
+                    "depend on p? Tests the saddle-node of the 1-2 Dec entry and q(p).",
+        "design": "gamma = 0.03, p = 0.15, 0.2, 0.25, 0.35 (0.3 is the reference), 12 seeds "
+                  "each, open-ended",
+        "runs": [run for p in (0.15, 0.2, 0.25, 0.35) for run in runs(0.03, p, 12)],
+    }, {
+        "group": "gamma_ladder",
+        "question": "Does S_c scale as 1/gamma (D20), and does the barrier grow as 1/gamma, "
+                    "making switches rarer (19 Nov prediction)?",
+        "design": "p = 0.3, gamma = 0.025, 0.035, 0.04 (0.03 is the reference), 6 seeds each, "
+                  "open-ended",
+        "runs": [run for gamma in (0.025, 0.035, 0.04) for run in runs(gamma, 0.3, 6)],
+    }], {}
+
+
+# name: (groups and sources, seed root). Seed roots are never reused.
+CAMPAIGNS = {
+    "2026-11-09": (campaign_groups, SEED_ROOT),
+    "grid_s1": (lambda: grid_groups(1), 6773),
+    "grid_s2": (lambda: grid_groups(2), 6774),
+    "measure": (measure_groups, 6775),
+}
+
+
+def simulation_config(run):
+    """The SimulationConfig of a planned run; a retention mapping becomes a RetentionPolicy."""
+    settings = dict(run["config"])
+    if settings.get("retention") is not None:
+        settings["retention"] = MS.RetentionPolicy(**settings["retention"])
+    return MS.SimulationConfig(**settings, T=run["T"])
+
+
 def _write_json(path, data):
     """Atomically replace a JSON file. Returns False when a reader held it open."""
     path = Path(path)
@@ -294,7 +377,7 @@ def materialize(groups, sources, seed_root=SEED_ROOT):
         raise ValueError("run labels must be unique within a group")
     # Check every configuration as the batch API would, before anything is written.
     for run in runs:
-        config = MS.SimulationConfig(**run["config"], T=run["T"])
+        config = simulation_config(run)
         MS._validate_batch_config(config, "percolation", None if run["mode"] == "fresh" else
                                   MS._normalize_initial_state(
                                       MS.load_checkpoint(sources[run["source"]]["path"])))
@@ -351,7 +434,7 @@ def run_child(root, run_id):
     plan = _read_json(root / PLAN)
     run = next(item for item in plan["runs"] if item["id"] == run_id)
     folder = run_folder(root, run)
-    config = MS.SimulationConfig(**run["config"], T=run["T"])
+    config = simulation_config(run)
     print(f"{datetime.now():%Y-%m-%d %H:%M:%S} run {run_id} ({run['mode']}) in {folder}",
           flush=True)
     if run["mode"] == "continue":
@@ -426,11 +509,15 @@ class Scheduler:
         record["attempts"] += 1
         log_path = self.root / "logs" / (run["id"].replace("/", "__") + ".log")
         handle = log_path.open("a", encoding="utf-8")
-        flags = (BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW) if os.name == "nt" else 0
+        if os.name == "nt":
+            platform_options = {"creationflags": BELOW_NORMAL_PRIORITY_CLASS | CREATE_NO_WINDOW}
+        else:
+            # Lower priority, so a shared machine stays responsive.
+            platform_options = {"preexec_fn": lambda: os.nice(10)}
         process = subprocess.Popen(
             [sys.executable, str(Path(__file__).resolve()), "--child", str(self.root), run["id"]],
             cwd=str(PROJECT_ROOT), stdout=handle, stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL, creationflags=flags)
+            stdin=subprocess.DEVNULL, **platform_options)
         newest = newest_timestep(self.root, run)
         self.children[run["id"]] = (process, handle)
         record.update({"state": "running", "pid": process.pid,
@@ -564,7 +651,17 @@ def run_scheduler(root, slots, **options):
 
 
 def detach(argv):
-    """Start this tool again through WMI, outside this process tree, and return its pid."""
+    """Start this tool again outside this process tree, and return its pid.
+
+    Windows goes through WMI; Linux starts a new session, so closing the terminal or logging out
+    does not stop it. Its messages go to the campaign's log.
+    """
+    if os.name != "nt":
+        process = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), *argv], cwd=str(PROJECT_ROOT),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+        return process.pid
     command = subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()), *argv])
     if "'" in command or "'" in str(PROJECT_ROOT):
         raise ValueError("paths with single quotes cannot be detached")
@@ -628,10 +725,14 @@ def parse_args(argv=None):
     action.add_argument("--status", type=Path, help="print a campaign's progress")
     action.add_argument("--stop", type=Path, help="stop a running campaign's scheduler and runs")
     action.add_argument("--child", nargs=2, metavar=("ROOT", "RUN_ID"), help=argparse.SUPPRESS)
+    parser.add_argument("--campaign", choices=sorted(CAMPAIGNS), default="2026-11-09",
+                        help="which run list a new campaign gets (default: 2026-11-09)")
     parser.add_argument("--output-root", type=Path,
-                        help=f"new campaign folder (default: a fresh folder in {DEFAULT_PARENT})")
+                        help="new campaign folder (required on Linux; on Windows the default "
+                             f"is a fresh folder in {DEFAULT_PARENT})")
     parser.add_argument("--slots", type=int, default=16,
-                        help="runs at once (default 16: one per physical core on this PC)")
+                        help="runs at once (default 16: one per physical core on the PC; "
+                             "about 85-90 on a 128-core server node)")
     parser.add_argument("--min-free-gb", type=float, default=20.0,
                         help="start no new run when the drive has less free space")
     parser.add_argument("--max-attempts", type=int, default=3)
@@ -663,18 +764,23 @@ def main(argv=None):
             print_plan(_read_json(root / PLAN), args.slots)
             return 0
     else:
-        groups, sources = campaign_groups()
-        if args.dry_run:
-            plan = materialize(groups, sources)
-            print_plan(plan, args.slots)
-            print(f"\nFree on {DEFAULT_PARENT.drive}: "
-                  f"{shutil.disk_usage(DEFAULT_PARENT).free / 1e9:.0f} GB. "
-                  "Dry run: nothing written.")
-            return 0
+        make_groups, seed_root = CAMPAIGNS[args.campaign]
+        groups, sources = make_groups()
+        if args.output_root is None and DEFAULT_PARENT is None:
+            raise SystemExit("give the new campaign's folder with --output-root")
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        root = args.output_root or DEFAULT_PARENT / f"campaign_{stamp}_{uuid4().hex[:8]}"
-        root, plan = create_campaign(root, groups, sources, slots=args.slots)
-        print(f"Campaign created: {root} ({len(plan['runs'])} runs)")
+        root = (args.output_root
+                or DEFAULT_PARENT / f"campaign_{stamp}_{uuid4().hex[:8]}").expanduser()
+        if args.dry_run:
+            plan = materialize(groups, sources, seed_root)
+            print_plan(plan, args.slots)
+            existing = next(parent for parent in (root, *root.parents) if parent.exists())
+            print(f"\nCampaign {args.campaign}, seed root {seed_root}, into {root}. Free there: "
+                  f"{shutil.disk_usage(existing).free / 1e9:.0f} GB. Dry run: nothing written.")
+            return 0
+        root, plan = create_campaign(root, groups, sources, seed_root=seed_root,
+                                     slots=args.slots)
+        print(f"Campaign {args.campaign} created: {root} ({len(plan['runs'])} runs)")
     if args.detach:
         pid = detach(["--resume", str(root), *options])
         print(f"Scheduler started outside this terminal (pid {pid}).\n"

@@ -3289,6 +3289,9 @@ def _simulate_lattice(
                         exported["lattice"]
                     )
                     patch_so_far = patch_history[:recorded_samples]
+                    _append_boundaries(
+                        checkpoint_dir, snapshot_timestep, exported
+                    )
                     removed_files.update(
                         snapshot_retention.record(
                             written_file,
@@ -3867,6 +3870,83 @@ def _count_lattice_patches(lattice):
                     patches -= 1
 
     return patches
+
+
+BOUNDARY_FILENAME = "boundaries.csv"
+_BOUNDARY_HEADER = "timestep,frozen,active,contact\n"
+
+
+def count_boundaries(lattice, Gamma, current_species):
+    """Count the boundaries between different species, as numbers of bonds.
+
+    Every four-neighbour bond of the periodic lattice is counted once. A bond
+    is a *contact* when both sites hold living species and they differ. It is
+    *frozen* when neither species can invade the other (Gamma is 0 both ways),
+    otherwise *active*. Frozen bonds divided by 2·L² are the frozen boundary
+    length F_l that PhysRevE 95, 032409 (2017) uses to tell the high and low
+    states apart. Empty (0) and blocked (-1) sites border nothing.
+
+    ``Gamma`` is the compact matrix of a saved state, indexed in the order of
+    ``current_species``. Returns ``(frozen, active, contact)``.
+    """
+    lattice = np.asarray(lattice)
+    species = np.asarray(current_species, dtype=np.int64)
+    if lattice.ndim != 2:
+        raise ValueError("lattice must be two-dimensional")
+    if species.size == 0:
+        return 0, 0, 0
+    Gamma = np.asarray(Gamma).astype(bool, copy=False)
+    if Gamma.shape != (species.size, species.size):
+        raise ValueError("Gamma must be square with one row per current species")
+    lookup = np.full(max(int(lattice.max()), int(species.max())) + 1, -1, dtype=np.intp)
+    lookup[species] = np.arange(species.size)
+    index = np.where(lattice > 0, lookup[np.clip(lattice, 0, None)], -1)
+    frozen = active = 0
+    for neighbour in (np.roll(index, -1, axis=1), np.roll(index, -1, axis=0)):
+        contact = (index >= 0) & (neighbour >= 0) & (index != neighbour)
+        first, second = index[contact], neighbour[contact]
+        invadable = Gamma[first, second] | Gamma[second, first]
+        active += int(invadable.sum())
+        frozen += int(invadable.size - invadable.sum())
+    return frozen, active, frozen + active
+
+
+def _append_boundaries(checkpoint_dir, timestep, exported):
+    """Append one sample's boundary counts to the run's boundaries.csv."""
+    frozen, active, contact = count_boundaries(
+        exported["lattice"], exported["Gamma"], exported["current_species"]
+    )
+    path = Path(checkpoint_dir) / BOUNDARY_FILENAME
+    new = not path.exists()
+    with path.open("a", encoding="utf-8") as handle:
+        if new:
+            handle.write(_BOUNDARY_HEADER)
+        handle.write(f"{int(timestep)},{frozen},{active},{contact}\n")
+
+
+def load_boundaries(directory):
+    """Read a run's boundaries.csv as arrays sorted by time.
+
+    A restart repeats at most one interval, and replays are exact, so a
+    repeated timestep carries the same counts; only its last row is kept.
+    Returns None when the run has no boundary record.
+    """
+    path = Path(directory).expanduser()
+    if path.is_dir():
+        path = path / BOUNDARY_FILENAME
+    if not path.is_file():
+        return None
+    rows = {}
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            parts = line.strip().split(",")
+            if len(parts) != 4 or not parts[0].isdigit():
+                continue  # header, or a line cut short by a crash
+            rows[int(parts[0])] = tuple(int(value) for value in parts[1:])
+    timesteps = np.array(sorted(rows), dtype=np.int64)
+    values = np.array([rows[t] for t in timesteps], dtype=np.int64).reshape(-1, 3)
+    return {"timestep": timesteps, "frozen": values[:, 0],
+            "active": values[:, 1], "contact": values[:, 2]}
 
 
 def count_patches(lattice):

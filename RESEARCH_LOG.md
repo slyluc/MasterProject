@@ -1103,6 +1103,94 @@ do in the paper?
   - F against S in noisy rises (patchiness first);
   - σ_S, σ_P and a from the simulations.
 
+#### 2026-11-28: a bistable state with a gentler q(F) (`git b1a08c9`, `nb analysis/sim_manual_analysis.ipynb`)
+- **Why (inferred):** the 26 Nov form lost its low state for p > 0; parameters were adjusted at p = 0.
+- **Change:** q's F factor became 1 − (F − 1)/(2F_c − 1), so q falls half as fast with F; a = 6.5.
+- **Result:** two stable states and a saddle at p = 0. Noisy runs (σ_S = 1, σ_P = 2) were started
+  from the high state (S, F) = (93, 4.1). Not logged at the time; reconstructed from the commit.
+
+#### 2026-12-01 – 2026-12-02: islands made only by broken patches (`session 2026-12-01`, `nb analysis/sim_manual_analysis.ipynb` cells 6–15)
+- **Why (recorded):** fix the 26 Nov issue, the low state vanishing for p > 0. Tutoring, no new
+  runs. All of it is hypothesis.
+- **G corrected:**
+  - The user saw that a missed patch adds no island; only a sweep that enters a patch but fails to
+    cover it leaves pockets. So (1 − r) is replaced in G by a new chance s:
+    **G = b·s(F, p)/(1 − S/S_c)**. r = q^F stays in c, since misses still drive extinctions.
+  - Fixed points still need b·s = γ·a·(F − 1) (from ΔS = 0 ⇒ c = 1, then G = E, and the cascade
+    factor cancels). With s(p) alone the left side is flat in F, giving one crossing. Three crossings
+    need s to depend on F: slow growth near F = 1, steep in the middle, levelling off at large F.
+  - **The user's reasoning for that shape:** few islands make a simple lattice that sweeps cover
+    fully; large complex patches break up; many small patches are hard to break again.
+  - **Form:** logistic, s = 1/(1 + e^(−k(F − F_m(p)))), with F_m(p) = F_m0·(1 − p/p_c). Higher p
+    lowers the midpoint, so patches break sooner. Three crossings need b·k/4 > γ·a.
+- **Bug fixed:** `rhs` called G with its arguments in the wrong order (r in place of S, S_c in
+  place of F), so s was evaluated at F = 110. Hand-found crossings at p = 0.1 did not appear in the
+  stream plot until this was fixed. Also: cell 13 reused `k` as the run index, overwriting the
+  logistic's k.
+- **Fixed points after the fix** (γ = 0.03, a = 10, b = 1.1, S_c = 110, q₀ = 0.97, F_c = 10,
+  p_c = 0.41, k = 3, F_m0 = 3.5; computed 2 Dec):
+
+  | p | low (S, F) | saddle (S, F) | high (S, F) |
+  |---|---|---|---|
+  | 0 | (3.3, 1.00) | (61.1, 4.00) | (71.3, 4.49) |
+  | 0.05 | (16.5, 1.01) | (65.9, 3.21) | (90.4, 4.63) |
+  | 0.1 | (30.2, 1.03) | (69.6, 2.54) | (100.4, 4.66) |
+  | 0.15 | (47.2, 1.14) | (67.2, 1.79) | (105.8, 4.66) |
+  | ≥ 0.2 | — | — | (108.5–109.9, 4.67) |
+
+  - The low state now survives p > 0, as the 25 Nov entry predicted, and merges with the saddle
+    between p = 0.15 and 0.2 (a saddle-node), so bistability is lost at higher p.
+  - *Against the data:* S_low reaches 30–47 species, where observed low states hold 1.5–6 (D19), and
+    S_high rises with p, against D21. The bistable window (p < 0.2) also sits below the observed
+    high-diversity window (p = 0.15–0.35).
+- **The noise, worked through:**
+  - Each step is drift·dt (the mean change per arrival) plus a kick (the scatter around it); √dt
+    keeps the variance per arrival fixed whatever dt is.
+  - `xi1` is shared because one extinction moves S and F together. With ΔP = ΔS (a single-patch
+    species), the quotient rule gives ΔF = ΔS·(1 − F)/S, hence `coef`. Check: S = 100, P = 300,
+    losing a one-patch species gives 299/99 = 3.020, ΔF = +0.02; losing an average (3-patch) species
+    gives ΔF = 0.
+  - **The user's justification:** extinct species are mostly newcomers that never spread (D10:
+    73% of species under 1M steps old). *Caveat:* collapses also remove established species with many
+    patches, so the shared kick is probably too strong then.
+  - `xi2` is the island noise on F alone, of size σ_P/S.
+  - Stale comments in cell 11: 4,000,000 × 0.1 is 400,000 arrivals, not 20,000, and S0 = 93 is the
+    high state, not the low one.
+- **Still open:**
+  - a fine p sweep for the saddle-node point;
+  - why S_low is too high and S_high rises with p (q's p-dependence again?);
+  - tracing the separatrix; F against S in noisy rises;
+  - σ_S, σ_P, a, b, k and F_m0 from the simulations.
+
+#### 2026-12-02: three server campaigns for the model, and the frozen boundary recorded (`session 2026-12-02`, `tools/run_campaign.py`)
+- **Why (recorded):** with server access again, "schedule some jobs that can run for long with the
+  intent of measuring a bunch of the important values for my mathematical model", and "measure gamma
+  vs p in a bit higher detail for both with and without short cycles". Budget: about 2/3 of cell1,
+  cell2 and cell3 (128 cores each) for about 2 days, continuable. Then: record the boundary length
+  between species, which PhysRevE 95, 032409 found a better classifier of high and low states.
+- **Frozen boundary, from the paper (Sec. III A):** the number of bonds between different species in
+  a standoff (Γ = 0 both ways), divided by 2L², is F_l. It fluctuates less than the species count.
+  A sample is high from F_l > 0.5·m until F_l < 0.1·m, with m the high mode, which is the rule
+  `campaign_analysis` already applies to S (D19).
+- **Recorded since this entry:** each run appends `timestep,frozen,active,contact` (bond counts,
+  periodic four-neighbour, each bond once; blocked and empty sites border nothing) to
+  `boundaries.csv` at every sample, beside the patch count. `MS.count_boundaries` also works on any
+  saved checkpoint, so older snapshots can be scored too. `MS.load_boundaries` reads the file.
+- **Campaigns** (fresh from one species, α = 0.0125, 200 × 200, largest cluster, every 10,000 steps):
+  - `grid_s1` (seed root 6773) and `grid_s2` (6774), one per node: p = 0–0.4 in steps of 0.05 ×
+    γ = 0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1, with lengths 2–6 rejected and with
+    all cycles allowed, 100M each; 180 runs per seed, newest snapshot only.
+  - `measure` (6775), open-ended (target 1,000M; stopped and resumed at will), lengths 2–6 rejected,
+    snapshots kept ±250k steps around each detected switch:
+    - `reference`: γ = 0.03, p = 0.3, 20 seeds: dwell times (Q8), transits, rise against collapse
+      paths in (S, F), drift f(S, F) and noise per arrival;
+    - `p_ladder`: γ = 0.03, p = 0.15, 0.2, 0.25, 0.35, 12 seeds each: S_low, S_high, F levels and the
+      barrier against p (the saddle-node of 1–2 Dec);
+    - `gamma_ladder`: p = 0.3, γ = 0.025, 0.035, 0.04, 6 seeds each: the 1/γ scaling (D20) and the
+      19 Nov prediction that the barrier grows as 1/γ.
+- **Not yet measurable:** the per-sweep quantities (q, b, s, a, r, m) need the relay classifier of Q1
+  and Q6; the switch snapshots kept by `measure` are meant for it.
+
 ---
 
 ## 2. Register of discoveries
@@ -1191,7 +1279,9 @@ diverse state. D17 agrees with Uekermann et al. (2017), for whom γ sets which s
     (see the 25 Nov entry). *26 Nov:* the phase plane with q(F, p) has two stable states and a saddle
     at p = 0 (a = 10, b = 1.1), with the low state off F = 1 at (8.4, 1.28). For any p > 0 the low
     state vanishes, against the 25 Nov prediction. G at F = 1 is the first suspect (see the 26 Nov
-    entry).
+    entry). *1–2 Dec:* G now counts broken patches only, through a logistic
+    s(F, p). The low state survives p > 0 and meets the saddle between p = 0.15 and 0.2, but S_low
+    is 16–47 at p = 0.05–0.15 and S_high rises with p (see the 1–2 Dec entry).
 
 ---
 
