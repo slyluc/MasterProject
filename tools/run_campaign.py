@@ -19,6 +19,8 @@ Start:   python tools/run_campaign.py --campaign grid_s1 --output-root ROOT --sl
 Status:  python tools/run_campaign.py --status ROOT
 Stop:    python tools/run_campaign.py --stop ROOT
 Resume:  python tools/run_campaign.py --resume ROOT --slots 90 --detach
+Reorder: python tools/run_campaign.py --reorder ROOT   (stopped campaign: seed 1 of every
+         setting first, so a run list longer than the slots still covers every setting)
 
 --detach starts the scheduler outside this terminal (through WMI on Windows, in a new session
 on Linux), so it keeps running when the terminal or editor closes. Without it the scheduler runs
@@ -694,6 +696,52 @@ def print_plan(plan, slots):
               f"fingerprint {source['fingerprint'][:12]}  ({source['original']})")
 
 
+def _setting_and_seed(run):
+    """Split a run into its setting and seed number: 'g0.03_p0.3_s4' -> ('g0.03_p0.3', 4)."""
+    stem, separator, number = run["label"].rpartition("_s")
+    if separator and number.isdigit():
+        return (run["group"], stem), int(number)
+    return (run["group"], run["label"]), 1
+
+
+def reorder_campaign(root):
+    """Interleave a stopped campaign's runs: seed 1 of every setting, then seed 2, and so on.
+
+    The scheduler starts runs in plan order, so with fewer slots than runs every setting then
+    gets seeds, instead of the first settings taking every slot. Only the order changes; each
+    run keeps its id, folder and seed, so finished and partial runs are untouched. The previous
+    plan is kept as campaign_plan_before_reorder_<time>.json.
+    """
+    root = Path(root).expanduser().resolve()
+    try:
+        with MS._simulation_directory_lock(root, filename=".campaign.lock"):
+            plan = _read_json(root / PLAN)
+            first_seen = {}
+            for run in plan["runs"]:
+                first_seen.setdefault(_setting_and_seed(run)[0], len(first_seen))
+            reordered = sorted(plan["runs"], key=lambda run: (
+                _setting_and_seed(run)[1], first_seen[_setting_and_seed(run)[0]]))
+            if reordered == plan["runs"]:
+                print("Already in seed-interleaved order; nothing changed.")
+                return 0
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            shutil.copy2(root / PLAN, root / f"campaign_plan_before_reorder_{stamp}.json")
+            plan["runs"] = reordered
+            if not _write_json(root / PLAN, plan):
+                raise RuntimeError(f"could not replace {root / PLAN}; is it open elsewhere?")
+    except RuntimeError as error:
+        if "already in use" in str(error):
+            raise SystemExit(f"the scheduler of {root} is running; stop it first with --stop "
+                             "and wait until it has exited") from error
+        raise
+    print(f"Reordered {len(reordered)} runs of {root}. Start order now:")
+    for position, run in enumerate(reordered[:12]):
+        print(f"{position:>4}  {run['id']}")
+    if len(reordered) > 12:
+        print(f"      ... and {len(reordered) - 12} more")
+    return 0
+
+
 def print_status(root):
     root = Path(root).resolve()
     plan = _read_json(root / PLAN)
@@ -724,6 +772,9 @@ def parse_args(argv=None):
     action.add_argument("--resume", type=Path, help="run an existing campaign's remaining work")
     action.add_argument("--status", type=Path, help="print a campaign's progress")
     action.add_argument("--stop", type=Path, help="stop a running campaign's scheduler and runs")
+    action.add_argument("--reorder", type=Path,
+                        help="interleave a stopped campaign's runs by seed (seed 1 of every "
+                             "setting first), so fewer slots still cover every setting")
     action.add_argument("--child", nargs=2, metavar=("ROOT", "RUN_ID"), help=argparse.SUPPRESS)
     parser.add_argument("--campaign", choices=sorted(CAMPAIGNS), default="2026-11-09",
                         help="which run list a new campaign gets (default: 2026-11-09)")
@@ -749,6 +800,8 @@ def main(argv=None):
     if args.status:
         print_status(args.status)
         return 0
+    if args.reorder:
+        return reorder_campaign(args.reorder)
     if args.stop:
         (args.stop / STOP_FILE).write_text("stop\n", encoding="utf-8")
         print(f"Asked the scheduler of {args.stop} to stop; it does so within a minute. "
