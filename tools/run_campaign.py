@@ -21,6 +21,8 @@ Stop:    python tools/run_campaign.py --stop ROOT
 Resume:  python tools/run_campaign.py --resume ROOT --slots 90 --detach
 Reorder: python tools/run_campaign.py --reorder ROOT   (stopped campaign: seed 1 of every
          setting first, so a run list longer than the slots still covers every setting)
+Split:   python tools/run_campaign.py --split ROOT --keep 40 --output-root NEW   (stopped
+         campaign: runs after the first 40 become campaign NEW, e.g. for another node)
 
 --detach starts the scheduler outside this terminal (through WMI on Windows, in a new session
 on Linux), so it keeps running when the terminal or editor closes. Without it the scheduler runs
@@ -742,6 +744,52 @@ def reorder_campaign(root):
     return 0
 
 
+def split_campaign(root, into, keep):
+    """Move every run after the first ``keep`` of a stopped campaign into a new campaign.
+
+    Run folders stay where they are: each moved run records its folder's absolute path, which
+    the batch files inside it already name, so finished and partial runs continue exactly. The
+    two campaigns then share no run and can be scheduled at once, for instance on two nodes.
+    The original plan is kept as campaign_plan_before_split_<time>.json.
+    """
+    root = Path(root).expanduser().resolve()
+    into = Path(into).expanduser().resolve()
+    if into.exists():
+        raise SystemExit(f"choose a new folder for the split-off campaign; already exists: {into}")
+    try:
+        with MS._simulation_directory_lock(root, filename=".campaign.lock"):
+            plan = _read_json(root / PLAN)
+            if not 0 < keep < len(plan["runs"]):
+                raise SystemExit(f"--keep must be between 1 and {len(plan['runs']) - 1}")
+            kept, moved = plan["runs"][:keep], plan["runs"][keep:]
+            new_plan = json.loads(json.dumps(plan))
+            new_plan["runs"] = [{**run, "folder": str(run_folder(root, run).resolve())}
+                                for run in moved]
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            new_plan.update({"created": datetime.now().isoformat(timespec="seconds"),
+                             "split_from": str(root),
+                             "layout": "split-off campaign: each run's folder is the absolute "
+                                       "'folder' of its plan entry, inside the campaign it "
+                                       "came from"})
+            into.mkdir(parents=True)
+            (into / "logs").mkdir()
+            shutil.copytree(root / "initial_states", into / "initial_states")
+            _write_json(into / PLAN, new_plan)
+            shutil.copy2(root / PLAN, root / f"campaign_plan_before_split_{stamp}.json")
+            plan["runs"] = kept
+            plan.setdefault("split_into", []).append(str(into))
+            if not _write_json(root / PLAN, plan):
+                raise RuntimeError(f"could not replace {root / PLAN}; is it open elsewhere?")
+    except RuntimeError as error:
+        if "already in use" in str(error):
+            raise SystemExit(f"the scheduler of {root} is running; stop it first with --stop "
+                             "and wait until it has exited") from error
+        raise
+    print(f"{root}: keeps {len(kept)} runs.\n{into}: {len(moved)} runs, folders left in place. "
+          f"Start it with --resume {into}")
+    return 0
+
+
 def print_status(root):
     root = Path(root).resolve()
     plan = _read_json(root / PLAN)
@@ -775,6 +823,10 @@ def parse_args(argv=None):
     action.add_argument("--reorder", type=Path,
                         help="interleave a stopped campaign's runs by seed (seed 1 of every "
                              "setting first), so fewer slots still cover every setting")
+    action.add_argument("--split", type=Path,
+                        help="move every run after the first --keep of a stopped campaign into "
+                             "a new campaign at --output-root (run folders stay in place)")
+    parser.add_argument("--keep", type=int, help="with --split: how many runs stay")
     action.add_argument("--child", nargs=2, metavar=("ROOT", "RUN_ID"), help=argparse.SUPPRESS)
     parser.add_argument("--campaign", choices=sorted(CAMPAIGNS), default="2026-11-09",
                         help="which run list a new campaign gets (default: 2026-11-09)")
@@ -802,6 +854,10 @@ def main(argv=None):
         return 0
     if args.reorder:
         return reorder_campaign(args.reorder)
+    if args.split:
+        if args.keep is None or args.output_root is None:
+            raise SystemExit("--split needs --keep N and --output-root NEW_FOLDER")
+        return split_campaign(args.split, args.output_root, args.keep)
     if args.stop:
         (args.stop / STOP_FILE).write_text("stop\n", encoding="utf-8")
         print(f"Asked the scheduler of {args.stop} to stop; it does so within a minute. "
