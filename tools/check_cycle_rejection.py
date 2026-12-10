@@ -4,15 +4,20 @@ Numba's compiled-code cache is not safe when many processes compile different ve
 function at once (2026-12 on cell2: runs with and without a cycle limit, ~126 processes, one cache
 folder on a network disk). A run can then load code built for the other rule and run silently
 without (or with) rejection. This reads each checkpoint's Gamma with numpy only - no numba, so it
-cannot be fooled the same way - and finds its shortest directed cycle up to length 6 from closed
-walks: Gamma has a cycle of length <= k exactly when some power Gamma^j, 2 <= j <= k, has a
-non-zero diagonal (there are no self-links).
+cannot be fooled the same way - and finds its shortest directed cycle up to length 6 by following
+walks step by step: there is a cycle of length k through species u exactly when u can reach itself
+in k steps (there are no self-links).
 
   * runs with a limit (max_forbidden_cycle_length = L): any snapshot with a cycle of length <= L
     proves rejection was off -> BROKEN.
   * runs with all cycles allowed: if no snapshot ever holds a cycle of length <= 6 although the
     expected number of 2- and 3-cycles summed over snapshots is large, rejection may have been on
     -> SUSPECT.
+
+By default only --sample snapshots per run are read, spread evenly over time, plus the newest.
+That is enough: without rejection a snapshot holds about S^2 g^2 / 2 two-cycles (around 10 or more
+here), so every stretch of a run that ran with the wrong rule shows them. Use --sample 0 to read
+every snapshot. Progress goes to stderr, so it still shows when stdout is piped into tail.
 
 Usage: python tools/check_cycle_rejection.py ROOT [ROOT ...]   (each searched recursively)
 Exit status 1 when any run is BROKEN or SUSPECT.
@@ -22,25 +27,63 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 import sys
+import time
 
 import numpy as np
 
 MAX_LENGTH = 6
 SUSPECT_EXPECTED = 20.0  # expected short cycles summed over snapshots, before "none seen" is odd
+DEFAULT_SAMPLE = 20
+PROGRESS_SECONDS = 5.0
 
 
 def shortest_cycle(Gamma, longest=MAX_LENGTH):
-    """Length of the shortest directed cycle up to ``longest``, or None."""
-    adjacency = (np.asarray(Gamma) != 0).astype(np.int64)
-    np.fill_diagonal(adjacency, 0)
-    if adjacency.shape[0] < 2:
+    """Length of the shortest directed cycle up to ``longest``, or None.
+
+    ``walks[u]`` is a bitset of the species u reaches in exactly ``length`` steps. One more step
+    ORs together the bitsets of u's direct targets, which costs one pass over the links instead of
+    a dense matrix product.
+    """
+    adjacency = np.array(Gamma, dtype=bool)
+    count = adjacency.shape[0]
+    if count < 2:
         return None
-    power = adjacency
+    np.fill_diagonal(adjacency, False)
+    sources, targets = np.nonzero(adjacency)  # row-major, so sources come sorted
+    if sources.size == 0:
+        return None
+    out_degree = np.bincount(sources, minlength=count)
+    has_links = out_degree > 0
+    segment_starts = (np.cumsum(out_degree) - out_degree)[has_links]
+    species = np.arange(count)
+    byte, shift = species >> 3, (7 - (species & 7)).astype(np.uint8)
+    walks = np.packbits(adjacency, axis=1)
     for length in range(2, longest + 1):
-        power = np.minimum(power @ adjacency, 1)  # walks exist or not; keeps numbers small
-        if np.trace(power) > 0:
+        stepped = np.zeros_like(walks)
+        stepped[has_links] = np.bitwise_or.reduceat(walks[targets], segment_starts, axis=0)
+        walks = stepped
+        if ((walks[species, byte] >> shift) & 1).any():
             return length
     return None
+
+
+def checkpoint_timestep(path):
+    try:
+        return int(path.stem.removeprefix("checkpoint_"))
+    except ValueError:
+        return -1
+
+
+def pick_snapshots(paths, sample):
+    """About ``sample`` paths spread evenly over time, always with the newest; all when 0."""
+    paths = sorted(paths, key=checkpoint_timestep)
+    if sample <= 0 or len(paths) <= sample:
+        return paths
+    times = np.array([checkpoint_timestep(path) for path in paths])
+    wanted = np.linspace(times[0], times[-1], sample)
+    chosen = set(np.clip(np.searchsorted(times, wanted), 0, len(paths) - 1).tolist())
+    chosen.add(len(paths) - 1)
+    return [paths[index] for index in sorted(chosen)]
 
 
 def read_snapshot(path):
@@ -53,51 +96,70 @@ def read_snapshot(path):
                 "limit": int(limit) if limit else 0, "gamma": float(saved["gamma"])}
 
 
+def progress(message):
+    print(message, file=sys.stderr, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("roots", nargs="+", type=Path)
     parser.add_argument("--all", action="store_true", help="also list runs that look fine")
+    parser.add_argument("--sample", type=int, default=DEFAULT_SAMPLE, metavar="N",
+                        help=f"snapshots read per run, spread over time (default {DEFAULT_SAMPLE};"
+                             " 0 reads all)")
     args = parser.parse_args()
 
     runs = defaultdict(list)
     for root in args.roots:
-        for path in sorted(root.expanduser().rglob("checkpoint_*.npz")):
+        progress(f"listing snapshots under {root} ...")
+        for path in root.expanduser().rglob("checkpoint_*.npz"):
             runs[path.parent].append(path)
+    total = sum(len(paths) for paths in runs.values())
+    picked = {folder: pick_snapshots(paths, args.sample) for folder, paths in runs.items()}
+    reading = sum(len(paths) for paths in picked.values())
+    progress(f"{total:,} snapshots in {len(runs)} run folders; reading {reading:,} of them")
 
-    flagged = 0
-    for folder, paths in sorted(runs.items()):
+    flagged = done = 0
+    last_report = time.monotonic()
+    for folder, paths in sorted(picked.items()):
         snapshots = []
         for path in paths:
             try:
                 snapshot = read_snapshot(path)
             except Exception as error:  # a damaged file should not stop the survey
-                print(f"UNREADABLE {path}: {error}")
+                print(f"UNREADABLE {path}: {error}", flush=True)
                 continue
             if snapshot is not None:
                 snapshots.append(snapshot)
-        if not snapshots:
-            continue
-        limit, gamma = snapshots[0]["limit"], snapshots[0]["gamma"]
-        found = [(s["timestep"], shortest_cycle(s["Gamma"]), s["Gamma"].shape[0])
-                 for s in snapshots]
-        if limit:
-            bad = [(t, length) for t, length, _ in found if length is not None and length <= limit]
-            verdict = "BROKEN" if bad else "ok"
-            detail = (f"{len(bad)}/{len(found)} snapshots hold a cycle <= {limit}, first at "
-                      f"t = {bad[0][0]:,} (length {bad[0][1]})" if bad else
-                      f"{len(found)} snapshots, none with a cycle <= {limit}")
-        else:
-            seen = sum(length is not None for _, length, _ in found)
-            # Without rejection: about S^2 g^2 / 2 two-cycles and S^3 g^3 / 3 three-cycles.
-            expected = sum(n * n * gamma ** 2 / 2 + n ** 3 * gamma ** 3 / 3 for _, _, n in found)
-            verdict = "SUSPECT" if seen == 0 and expected > SUSPECT_EXPECTED else "ok"
-            detail = (f"{seen}/{len(found)} snapshots hold a cycle <= {MAX_LENGTH} "
-                      f"(about {expected:.0f} expected in all without rejection)")
-        flagged += verdict != "ok"
-        if verdict != "ok" or args.all:
-            rule = f"limit {limit}" if limit else "all cycles"
-            print(f"{verdict:<8} {rule:<11} gamma {gamma:g}  {folder}\n         {detail}")
+        done += 1
+        if snapshots:
+            limit, gamma = snapshots[0]["limit"], snapshots[0]["gamma"]
+            found = [(s["timestep"], shortest_cycle(s["Gamma"]), s["Gamma"].shape[0])
+                     for s in snapshots]
+            if limit:
+                bad = [(t, length) for t, length, _ in found
+                       if length is not None and length <= limit]
+                verdict = "BROKEN" if bad else "ok"
+                detail = (f"{len(bad)}/{len(found)} snapshots hold a cycle <= {limit}, first at "
+                          f"t = {bad[0][0]:,} (length {bad[0][1]})" if bad else
+                          f"{len(found)} snapshots, none with a cycle <= {limit}")
+            else:
+                seen = sum(length is not None for _, length, _ in found)
+                # Without rejection: about S^2 g^2 / 2 two-cycles and S^3 g^3 / 3 three-cycles.
+                expected = sum(n * n * gamma ** 2 / 2 + n ** 3 * gamma ** 3 / 3
+                               for _, _, n in found)
+                verdict = "SUSPECT" if seen == 0 and expected > SUSPECT_EXPECTED else "ok"
+                detail = (f"{seen}/{len(found)} snapshots hold a cycle <= {MAX_LENGTH} "
+                          f"(about {expected:.0f} expected in all without rejection)")
+            flagged += verdict != "ok"
+            if verdict != "ok" or args.all:
+                rule = f"limit {limit}" if limit else "all cycles"
+                print(f"{verdict:<8} {rule:<11} gamma {gamma:g}  {folder}\n         {detail}",
+                      flush=True)
+        if time.monotonic() - last_report >= PROGRESS_SECONDS:
+            progress(f"  {done}/{len(picked)} runs checked, {flagged} flagged so far")
+            last_report = time.monotonic()
     print(f"\n{len(runs)} run folders checked, {flagged} flagged.")
     return 1 if flagged else 0
 
