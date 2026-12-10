@@ -53,3 +53,6 @@ At the core of the model is what environment allows for high diversity. To analy
 - **Switching level:** model the species count as arrivals at rate α·γ, multiplied by an establishment probability that depends on how broken up the lattice is. The 39% and 14% figures are a first data point. Does the feedback produce two stable states with sharp switches between them?
 - **Relay level:** model the B band moving between A and C, and how much of C is left as islands. How does that depend on p?
 - Both levels need counts across many rises and collapses. A classifier for relay events (newcomer, follower, and whether the follower can invade the original species) would give them (Q1 and Q6 in the research log).
+
+### Map out s(F,p) and j(S, F)
+

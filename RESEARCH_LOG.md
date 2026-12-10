@@ -1191,6 +1191,33 @@ do in the paper?
 - **Not yet measurable:** the per-sweep quantities (q, b, s, a, r, m) need the relay classifier of Q1
   and Q6; the switch snapshots kept by `measure` are meant for it.
 
+#### 2026-12-10: runs on cell2 ran without cycle rejection; cause and fix (`session 2026-12-10`)
+- **Why (recorded):** the campaigns were downloaded to this PC (`checkpoints/*_20261202`, analysis
+  records, boundary files and logs only) to be looked at before restarting.
+- **Ticket stops:** home and scratch are Kerberos disks (`sec=krb5p`, `sec=krb5i`); tickets last
+  24 h and cannot be renewed or lengthened, so every run stopped about a day after the last
+  `kinit`. Logs show nothing, since they sit on the same disk. Runs continue exactly on `--resume`.
+- **Found:** on cell2 only, 34 grid_s2 runs with lengths 2–6 rejected and 44 of 46 runs of
+  `measure_20261202_part2` failed on every resume with "initial Gamma contains a forbidden directed
+  cycle": their saved Γ held cycles the rule forbids. One grid_s2 log shows numba refusing to type
+  the cycle check except for a limit fixed at 0.
+- **Cause:** runs with all cycles allowed called the compiled kernel without the cycle options, so
+  numba built a second version of it with the limit fixed at 0. numba's on-disk cache is not safe
+  when many processes compile different versions at once (about 126 on cell2, one cache folder on a
+  network disk), and runs with a limit loaded the no-limit code and ran without rejection.
+- **Scope:** cell1 (`grid_s1`) and cell3 (`measure`, one rule only) show no such error in any of
+  their 266 logs. All 229 runs on this PC (3,254 snapshots: the October sweeps, the 9 Nov campaign,
+  the α batch) were checked with `tools/check_cycle_rejection.py`, which uses numpy only: no run with
+  a limit holds a forbidden cycle, and runs with all cycles hold them about as often as expected.
+  Earlier findings stand.
+- **Fix:** the kernel now always receives both options as plain integers (0 = no limit), so one
+  compiled version serves every run (`tests/test_kernel_single_version.py`); the scheduler compiles
+  once in a single process before starting runs; `run_campaign.py --reset` moves runs aside so they
+  start again from scratch on their own seed, reproducing their trajectory exactly.
+- **Data:** the cell2 runs (`grid_s2`, `measure_20261202_part2`) are not trusted and are to be
+  redone from scratch; `grid_s1` and `measure` stand, pending the server-side check of their
+  snapshots.
+
 ---
 
 ## 2. Register of discoveries

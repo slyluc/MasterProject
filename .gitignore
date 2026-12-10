@@ -24,3 +24,30 @@ __pycache__/
 
 # Generated benchmark results
 /tools/benchmark_*_results.json
+
+# Exported lattice states for the explorer app
+/explorer/states/
+
+# Images, videos and archives (figures and data are regenerated, not versioned)
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.svg
+*.mp4
+*.mov
+*.avi
+*.npz
+*.npy
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+
+# Jupyter checkpoints
+.ipynb_checkpoints/

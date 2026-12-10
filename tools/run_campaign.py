@@ -23,6 +23,8 @@ Reorder: python tools/run_campaign.py --reorder ROOT   (stopped campaign: seed 1
          setting first, so a run list longer than the slots still covers every setting)
 Split:   python tools/run_campaign.py --split ROOT --keep 40 --output-root NEW   (stopped
          campaign: runs after the first 40 become campaign NEW, e.g. for another node)
+Reset:   python tools/run_campaign.py --reset ROOT --runs 'grid_s2/noshort_*'   (stopped
+         campaign: those runs start from scratch on their own seed; old folders kept aside)
 
 --detach starts the scheduler outside this terminal (through WMI on Windows, in a new session
 on Linux), so it keeps running when the terminal or editor closes. Without it the scheduler runs
@@ -600,6 +602,13 @@ class Scheduler:
         (self.root / STOP_FILE).unlink(missing_ok=True)
         self.log(f"scheduler pid {os.getpid()}: {len(self.plan['runs'])} runs, "
                  f"{self.slots} slots, campaign {self.root}")
+        # Compile once in a single process, so the runs only load the cached code.
+        self.log("compiling the simulation once before starting runs")
+        warm = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--warm-up"],
+                              cwd=str(PROJECT_ROOT), capture_output=True, text=True)
+        if warm.returncode:
+            self.log(f"warm-up failed (exit {warm.returncode}); starting runs anyway\n"
+                     + warm.stdout[-2000:] + warm.stderr[-2000:])
         try:
             while True:
                 if (self.root / STOP_FILE).exists():
@@ -790,6 +799,58 @@ def split_campaign(root, into, keep):
     return 0
 
 
+def reset_runs(root, patterns):
+    """Move the folders of a stopped campaign's matching runs aside, so they start from scratch.
+
+    Patterns match run ids with shell wildcards (e.g. 'grid_s2/noshort_*'). A fresh run then
+    starts again on its own seed and reproduces its trajectory exactly; a branch restarts from
+    its source. The old folders are kept in ROOT/reset_<time>/, to be deleted by hand.
+    """
+    from fnmatch import fnmatch
+    root = Path(root).expanduser().resolve()
+    try:
+        with MS._simulation_directory_lock(root, filename=".campaign.lock"):
+            plan = _read_json(root / PLAN)
+            chosen = [run for run in plan["runs"]
+                      if any(fnmatch(run["id"], pattern) for pattern in patterns)]
+            if not chosen:
+                raise SystemExit(f"no run of {root} matches {patterns}")
+            aside = root / f"reset_{datetime.now():%Y%m%d_%H%M%S}"
+            moved = 0
+            for run in chosen:
+                folder = run_folder(root, run)
+                if folder.exists():
+                    target = aside / run["id"]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(folder), str(target))
+                    moved += 1
+    except RuntimeError as error:
+        if "already in use" in str(error):
+            raise SystemExit(f"the scheduler of {root} is running; stop it first with --stop "
+                             "and wait until it has exited") from error
+        raise
+    print(f"{len(chosen)} runs of {root} match; {moved} folders moved to {aside} "
+          f"(the others had not started). They start from scratch at the next --resume.")
+    return 0
+
+
+def warm_up():
+    """Compile the simulation once, in this one process, before any run starts.
+
+    numba's on-disk cache is not safe when many processes compile at once (December 2026: runs
+    loaded code built for the other cycle rule). Compiling here first means the runs only load.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        for index, limit in enumerate((None, 6)):
+            for kind in ("percolation", "main"):
+                config = MS.SimulationConfig(
+                    L_col=12, L_row=12, D=1, gamma=0.2, alpha=0.2, T=3_000, track_every=1_000,
+                    seed=index + 1, p=0.1, max_forbidden_cycle_length=limit,
+                    checkpoint_dir=str(Path(folder) / f"{kind}{index}"))
+                config.run_percolation() if kind == "percolation" else config.run_main()
+    return 0
+
+
 def print_status(root):
     root = Path(root).resolve()
     plan = _read_json(root / PLAN)
@@ -827,6 +888,12 @@ def parse_args(argv=None):
                         help="move every run after the first --keep of a stopped campaign into "
                              "a new campaign at --output-root (run folders stay in place)")
     parser.add_argument("--keep", type=int, help="with --split: how many runs stay")
+    action.add_argument("--reset", type=Path,
+                        help="move the folders of a stopped campaign's runs matching --runs "
+                             "aside, so they start again from scratch on their own seed")
+    parser.add_argument("--runs", nargs="+", metavar="PATTERN",
+                        help="with --reset: run ids or shell patterns, e.g. 'grid_s2/noshort_*'")
+    action.add_argument("--warm-up", action="store_true", help=argparse.SUPPRESS)
     action.add_argument("--child", nargs=2, metavar=("ROOT", "RUN_ID"), help=argparse.SUPPRESS)
     parser.add_argument("--campaign", choices=sorted(CAMPAIGNS), default="2026-11-09",
                         help="which run list a new campaign gets (default: 2026-11-09)")
@@ -854,6 +921,12 @@ def main(argv=None):
         return 0
     if args.reorder:
         return reorder_campaign(args.reorder)
+    if args.warm_up:
+        return warm_up()
+    if args.reset:
+        if not args.runs:
+            raise SystemExit("--reset needs --runs PATTERN [PATTERN ...]")
+        return reset_runs(args.reset, args.runs)
     if args.split:
         if args.keep is None or args.output_root is None:
             raise SystemExit("--split needs --keep N and --output-root NEW_FOLDER")

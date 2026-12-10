@@ -2971,7 +2971,18 @@ def _simulate_lattice(
     cycle_limit = _validate_cycle_rejection_options(
         max_forbidden_cycle_length, max_cycle_rejection_attempts
     )
+    # Always pass both options, as plain integers (0 = no limit). Omitting them for runs without a
+    # limit made numba compile a second version of the kernel with the limit fixed at 0, and
+    # numba's on-disk cache is not safe when many processes compile different versions at once:
+    # in December 2026 runs with a limit loaded the no-limit version and ran without rejection.
+    # One version means nothing to confuse. The check draws no random numbers, so runs are
+    # unchanged.
     cycle_options = {
+        "max_forbidden_cycle_length": int(cycle_limit or 0),
+        "max_cycle_rejection_attempts": int(max_cycle_rejection_attempts),
+    }
+    # update_Gamma is plain Python and reads None (not 0) as "no limit".
+    update_options = {
         "max_forbidden_cycle_length": cycle_limit,
         "max_cycle_rejection_attempts": int(max_cycle_rejection_attempts),
     } if cycle_limit else {}
@@ -2993,7 +3004,7 @@ def _simulate_lattice(
             newest_species,
             invaded_species=None,
             rng=rng,
-            **cycle_options,
+            **update_options,
         )
     else:
         initial_Gamma = np.asarray(initial_Gamma, dtype=np.uint8)
@@ -3195,9 +3206,11 @@ def _simulate_lattice(
                 neighbours,
                 rng,
                 *state[1:],
-                gamma,
-                introduction_probability,
-                forced_introduction_timesteps,
+                # Always floats and plain ints: each new argument type would compile another
+                # kernel version, which the shared numba cache cannot keep apart safely.
+                float(gamma),
+                float(introduction_probability),
+                int(forced_introduction_timesteps),
                 int(T),
                 int(track_every),
                 **cycle_options,
@@ -3229,10 +3242,10 @@ def _simulate_lattice(
                     neighbours,
                     rng,
                     *state[1:],
-                    gamma,
-                    introduction_probability,
-                    min(forced_introduction_timesteps, chunk_size),
-                    chunk_size,
+                    float(gamma),
+                    float(introduction_probability),
+                    int(min(forced_introduction_timesteps, chunk_size)),
+                    int(chunk_size),
                     int(track_every),
                     **cycle_options,
                 )

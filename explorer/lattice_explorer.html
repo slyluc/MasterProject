@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Lattice explorer</title>
+<link rel="stylesheet" href="font.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app" id="app">
+
+  <main class="stage" id="stage">
+    <header class="stage-head">
+      <p class="clock"><span class="clock-t">t</span> <span id="timeValue">0</span></p>
+      <p class="run-state" id="runState" aria-live="polite">Paused</p>
+      <p class="legend" id="inspectLegend" hidden></p>
+    </header>
+
+    <div class="lattice" id="latticeWrap">
+      <canvas id="lattice" tabindex="0" aria-label="Lattice. Click a site to introduce a newcomer; Shift and click plants the selected species."></canvas>
+      <div class="gl-error" id="glError" hidden>
+        <p class="gl-error-title">The lattice cannot be drawn</p>
+        <p id="glErrorText"></p>
+        <p class="hint">Open the page in a recent Edge, Chrome or Firefox with hardware acceleration turned on. The simulation and the readouts still work.</p>
+      </div>
+      <div class="drop-veil" id="dropVeil" hidden><p>Drop a state file to load it</p></div>
+      <div class="debug" id="debug" hidden></div>
+      <div class="selftest" id="selftestPanel" role="region" aria-label="Self-test results" hidden>
+        <div class="selftest-head">
+          <h2 class="selftest-title">Self-tests</h2>
+          <button type="button" class="btn btn-quiet" id="selftestClose" title="Close the self-test results">Close</button>
+        </div>
+        <pre id="selftest"></pre>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="controls-row">
+        <div class="transport" role="group" aria-label="Transport">
+          <button type="button" class="btn btn-play" id="btnPlay" aria-label="Play (Space)" title="Play (Space)">Play</button>
+          <button type="button" class="btn" id="btnStep" aria-label="Step one time unit (.)" title="Step one time unit (.)">Step</button>
+          <button type="button" class="btn" id="btnTakeover" aria-label="Step one takeover (,)" title="Step one takeover (,)">Takeover</button>
+          <button type="button" class="btn" id="btnNext" aria-label="Run to the next arrival (N)" title="Run to the next arrival (N)">Next arrival</button>
+          <button type="button" class="btn" id="btnRewind" aria-label="Rewind to the last Play (R). Shift and R rewinds with new luck." title="Rewind to the last Play (R). Shift + R rewinds with new luck.">Rewind</button>
+        </div>
+        <div class="seg tools" role="group" aria-label="Tool">
+          <button type="button" id="toolSpawn" aria-pressed="true" title="Spawn: click a site to introduce a newcomer. Shift + click plants the selected species.">Spawn</button>
+          <button type="button" id="toolInspect" aria-pressed="false" title="Inspect (I, or hold Alt): hover shows relations, click pins, Esc clears">Inspect</button>
+        </div>
+      </div>
+      <div class="controls-row">
+        <label class="speed" for="speed">
+          <span class="speed-label">Speed</span>
+          <input type="range" id="speed" min="0" max="1000" step="1" value="500" title="Speed ([ slower, ] faster)">
+          <output id="speedValue" for="speed">120 tu/s</output>
+        </label>
+        <label class="check" title="When nothing can move, jump straight to the next arrival">
+          <span>Skip frozen spells</span>
+          <input type="checkbox" id="skipFrozen" checked>
+        </label>
+      </div>
+    </div>
+
+    <div class="status-row">
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <p class="tool-hint" id="toolHint">Click a site to introduce a newcomer</p>
+    </div>
+
+    <div class="stage-side" id="stageSide" hidden></div>
+  </main>
+
+  <aside class="rail" id="rail" aria-label="Parameters and readouts">
+
+    <section class="sec">
+      <h2 class="sec-title">Presets</h2>
+      <div class="presets" role="group" aria-label="Presets">
+        <button type="button" class="btn btn-quiet" id="presetPaper" aria-pressed="false" title="All cycles, γ 0.07, α 0.0125, p 0">Paper Fig. 3</button>
+        <button type="button" class="btn btn-quiet" id="presetCapture" aria-pressed="false" title="Reject cycles 2 to 6, γ 0.03, α 0.0125, p 0.3, largest cluster">Capture setting</button>
+      </div>
+    </section>
+
+    <details class="sec" id="secHabitat" open>
+      <summary class="sec-title">Habitat<span class="sec-note" id="habitatNote"></span></summary>
+      <div class="row" data-field="size">
+        <span class="lbl">Size</span>
+        <span class="val pair"><span id="fRows"></span><span class="times">×</span><span id="fCols"></span></span>
+      </div>
+      <div class="row" data-field="p">
+        <span class="lbl">Rock fraction <i>p</i></span>
+        <span class="val" id="fP"></span>
+      </div>
+      <label class="row check" data-field="largest">
+        <span class="lbl">Largest cluster only</span>
+        <input type="checkbox" id="fLargest">
+      </label>
+      <div class="row" data-field="D">
+        <span class="lbl">Initial species <i>D</i></span>
+        <span class="val" id="fD"></span>
+      </div>
+      <div class="row" data-field="seed">
+        <span class="lbl">Seed</span>
+        <span class="val" id="fSeed"></span>
+      </div>
+      <div class="row row-action">
+        <span class="hint" id="pendingHint"></span>
+        <button type="button" class="btn" id="btnNew" title="Build a new lattice from the habitat settings">New lattice</button>
+      </div>
+    </details>
+
+    <details class="sec" id="secLinks" open>
+      <summary class="sec-title">Links<span class="sec-note" id="linksNote"></span></summary>
+      <div class="row">
+        <span class="lbl">Link chance <i>γ</i></span>
+        <span class="val" id="fGamma"></span>
+      </div>
+      <div class="row">
+        <span class="lbl">Cycles</span>
+        <span class="seg seg-small" role="group" aria-label="Cycles">
+          <button type="button" id="cyclesAll" aria-pressed="false">Allow all</button>
+          <button type="button" id="cyclesReject" aria-pressed="true">Reject</button>
+        </span>
+      </div>
+      <div class="row" id="rowK">
+        <span class="lbl">Reject lengths</span>
+        <span class="val pair"><span class="from">2 to</span><span id="fK"></span></span>
+      </div>
+      <div class="row">
+        <span class="lbl">Redraw limit</span>
+        <span class="val" id="fRedraw"></span>
+      </div>
+      <p class="hint">Applies to future arrivals; existing links never change.</p>
+    </details>
+
+    <details class="sec" id="secArrivals" open>
+      <summary class="sec-title">Arrivals<span class="sec-note" id="arrivalsNote"></span></summary>
+      <label class="row check">
+        <span class="lbl">Natural arrivals</span>
+        <input type="checkbox" id="fNatural" checked>
+      </label>
+      <div class="row">
+        <span class="lbl">Arrival rate <i>α</i></span>
+        <span class="val" id="fAlpha"></span>
+      </div>
+      <p class="hint" id="alphaHint"></p>
+      <label class="row check" title="Force one arrival in each of the first 100 time units">
+        <span class="lbl">One per tu until t 100</span>
+        <input type="checkbox" id="fFirst100">
+      </label>
+    </details>
+
+    <details class="sec" id="secView">
+      <summary class="sec-title">View<span class="sec-note" id="viewNote"></span></summary>
+      <div class="row">
+        <span class="lbl">Colour by</span>
+        <span class="seg seg-small" role="group" aria-label="Colour by">
+          <button type="button" id="colourAge" aria-pressed="true">Age</button>
+          <button type="button" id="colourId" aria-pressed="false">Id</button>
+        </span>
+      </div>
+      <label class="row check">
+        <span class="lbl">Front glow</span>
+        <input type="checkbox" id="fGlow" checked>
+      </label>
+      <div class="row" id="rowTau">
+        <span class="lbl">Glow time <i>τ</i></span>
+        <span class="val" id="fTau"></span>
+      </div>
+      <label class="row check">
+        <span class="lbl">Patch rims</span>
+        <input type="checkbox" id="fRims" checked>
+      </label>
+      <label class="row check">
+        <span class="lbl">Live bonds</span>
+        <input type="checkbox" id="fLive">
+      </label>
+      <div class="row">
+        <span class="lbl">Theme</span>
+        <span class="seg seg-small" role="group" aria-label="Theme">
+          <button type="button" id="themeAuto" aria-pressed="true">Auto</button>
+          <button type="button" id="themeLight" aria-pressed="false">Light</button>
+          <button type="button" id="themeDark" aria-pressed="false">Dark</button>
+        </span>
+      </div>
+      <p class="hint">Wheel zooms, right-drag pans, 0 resets the view.</p>
+    </details>
+
+    <details class="sec" id="secState">
+      <summary class="sec-title">State<span class="sec-note" data-closed-only>load or save</span></summary>
+      <div class="state-actions">
+        <button type="button" class="btn btn-quiet" id="btnLoad" title="Load a lattice-explorer JSON state (or drop it on the lattice)">Load state</button>
+        <button type="button" class="btn btn-quiet" id="btnSave" title="Download the current state as JSON">Save state</button>
+        <input type="file" id="fileInput" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint">Or drop a state file on the lattice. Export one from a checkpoint with tools/export_explorer_state.py.</p>
+    </details>
+
+    <div class="readouts" id="readouts">
+    <section class="sec readout">
+      <h2 class="sec-title">Lattice<span class="sec-note" id="usableNote"></span></h2>
+      <dl class="stats">
+        <div class="row"><dt>Species <i>S</i></dt><dd id="oS">0</dd></div>
+        <div class="row"><dt>Patches <i>P</i></dt><dd id="oP">0</dd></div>
+        <div class="row"><dt>Patches per species <i>F</i></dt><dd id="oF">0</dd></div>
+        <div class="row"><dt>Largest patch</dt><dd id="oLargest">0%</dd></div>
+        <div class="row gap-above"><dt>Active bonds</dt><dd id="oActive">0</dd></div>
+        <div class="row"><dt>Frozen bonds</dt><dd id="oFrozen">0</dd></div>
+        <div class="row"><dt>Contact bonds</dt><dd id="oContact">0</dd></div>
+      </dl>
+      <div class="sparks">
+        <div class="spark"><span class="spark-lbl"><i>S</i></span><canvas id="sparkS" aria-label="Species over recent time"></canvas></div>
+        <div class="spark"><span class="spark-lbl"><i>F</i></span><canvas id="sparkF" aria-label="Patches per species over recent time"></canvas></div>
+        <p class="spark-key"><span id="sparkSpan">No history yet</span><span class="key"><span class="tick tick-nat"></span>arrival <span class="tick tick-man"></span>placed</span></p>
+      </div>
+    </section>
+
+    <section class="sec readout">
+      <h2 class="sec-title">Since Play<span class="sec-note" id="sinceNote"></span></h2>
+      <div id="sinceBody">
+        <p class="hint" id="sinceEmpty">Press Play to start an experiment. Each Play saves a point to rewind to.</p>
+        <dl class="stats" id="sinceStats" hidden>
+          <div class="row"><dt>Species</dt><dd id="dS">0</dd></div>
+          <div class="row"><dt>Patches</dt><dd id="dP">0</dd></div>
+          <div class="row"><dt>Largest patch</dt><dd id="dLargest"></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="sec readout">
+      <h2 class="sec-title" id="hoverTitle">Under the cursor</h2>
+      <p class="hint" id="hoverEmpty">Point at the lattice to read a site.</p>
+      <dl class="stats" id="hoverStats" hidden>
+        <div class="row"><dt>Site</dt><dd id="hSite"></dd></div>
+        <div class="row"><dt>Species</dt><dd id="hSpecies"></dd></div>
+        <div class="row" data-sp><dt>Arrived</dt><dd id="hArrived"></dd></div>
+        <div class="row" data-sp><dt>Sites</dt><dd id="hSites"></dd></div>
+        <div class="row" data-sp><dt>Patches</dt><dd id="hPatches"></dd></div>
+        <div class="row" data-sp><dt>Invades</dt><dd id="hPrey"></dd></div>
+        <div class="row" data-sp><dt>Invaded by</dt><dd id="hPred"></dd></div>
+      </dl>
+    </section>
+
+    <section class="sec readout">
+      <h2 class="sec-title">Placed<span class="sec-note">last 8</span></h2>
+      <p class="hint" id="placedEmpty">Newcomers you introduce appear here with their fate.</p>
+      <ol class="placed" id="placedList"></ol>
+    </section>
+    </div>
+
+  </aside>
+</div>
+
+
+<script src="sim.js"></script>
+<script src="palette.js"></script>
+<script src="render.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

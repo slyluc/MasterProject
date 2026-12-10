@@ -920,3 +920,34 @@ species ID keeps the same color across the full animation. Long runs are
 automatically limited to 150 evenly spaced frames to help keep notebook
 playback compact; set `max_frames=None` to retain every selected checkpoint.
 Set `display=False` when saving without inline notebook playback.
+
+## Lattice explorer
+
+`explorer/lattice_explorer.html` is a local browser app for poking a running
+lattice. Double-click the file to open it in Edge or Chrome; it needs no
+server and sends nothing over the network. It runs the model's rules in
+JavaScript, so it can start a fresh lattice, or load a state exported from a
+checkpoint (drag a JSON file onto the lattice, or use the Load state button).
+
+Main keys:
+
+- Click: introduce a newcomer on that site that can invade the species there.
+- `Space`: play or pause. A paused lattice is frozen, so you can place
+  several newcomers and then let them unfold.
+- `.` steps one time unit, `,` steps one takeover, `N` runs to the next arrival.
+- `R` rewinds to the last Play with the same luck; `Shift+R` rewinds with new luck.
+- `I`: inspect a species (what it invades and what invades it).
+- Mouse wheel zooms at the cursor, right-drag pans, `0` resets the view.
+
+Export a checkpoint, or a folder's newest checkpoint, as a state:
+
+```
+python tools/export_explorer_state.py checkpoints/base_run -o explorer/states/base_run.json
+python tools/export_explorer_state.py checkpoints/base_run --timestep 50370000 -o explorer/states/wave.json
+```
+
+With `--timestep`, a snapshot that pruning removed is rebuilt by replay, which
+can take up to about 13 minutes. The tool prints the shape, time, species count
+S and `MS.count_patches` of the lattice, to compare with the app's readout. The
+random state is not exported; the app starts its own random stream. Exported
+files in `explorer/states/` are not tracked by git.
