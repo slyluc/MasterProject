@@ -1217,6 +1217,15 @@ do in the paper?
 - **Data:** the cell2 runs (`grid_s2`, `measure_20261202_part2`) are not trusted and are to be
   redone from scratch; `grid_s1` and `measure` stand, pending the server-side check of their
   snapshots.
+- **Server check (same day):** `check_cycle_rejection.py` on the snapshots on the server. All 180
+  `grid_s1` runs are clean: no limit run holds a forbidden cycle, and no all-cycles run lacks the
+  short cycles expected of it (the grid keeps only each run's newest snapshot; the resume check
+  covers its earlier sessions, and no `grid_s1` log shows it failing). The 40 `measure` runs of
+  cell3 are clean over up to 20 snapshots each. The 46 runs that `--split` moved to
+  `measure_20261202_part2` (cell2; their folders stay under `measure_20261202`) are all BROKEN,
+  with the first forbidden cycle (length 2) near t ≈ 83M in each. That is at a resume, so the
+  first session was probably sound, but the runs are redone from scratch: there is no tool for
+  rewinding a run to an earlier snapshot.
 
 ---
 
