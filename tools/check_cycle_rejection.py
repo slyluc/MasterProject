@@ -10,9 +10,11 @@ in k steps (there are no self-links).
 
   * runs with a limit (max_forbidden_cycle_length = L): any snapshot with a cycle of length <= L
     proves rejection was off -> BROKEN.
-  * runs with all cycles allowed: if no snapshot ever holds a cycle of length <= 6 although the
-    expected number of 2- and 3-cycles summed over snapshots is large, rejection may have been on
-    -> SUSPECT.
+  * runs with all cycles allowed: if none of at least 5 snapshots holds a cycle of length <= 6
+    although the expected number of 2- and 3-cycles summed over them is large, rejection may have
+    been on -> SUSPECT. This is weak evidence: the survivors hold far fewer short cycles than a
+    random Gamma (in the 2026-11 all-cycles runs about a quarter of snapshots held none), so runs
+    with fewer snapshots (the grid keeps only the newest) are reported as "unsure", not flagged.
 
 By default only --sample snapshots per run are read, spread evenly over time, plus the newest.
 That is enough: without rejection a snapshot holds about S^2 g^2 / 2 two-cycles (around 10 or more
@@ -24,7 +26,7 @@ Exit status 1 when any run is BROKEN or SUSPECT.
 """
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 import sys
 import time
@@ -33,6 +35,7 @@ import numpy as np
 
 MAX_LENGTH = 6
 SUSPECT_EXPECTED = 20.0  # expected short cycles summed over snapshots, before "none seen" is odd
+SUSPECT_MIN_SNAPSHOTS = 5
 DEFAULT_SAMPLE = 20
 PROGRESS_SECONDS = 5.0
 
@@ -96,6 +99,14 @@ def read_snapshot(path):
                 "limit": int(limit) if limit else 0, "gamma": float(saved["gamma"])}
 
 
+def campaign_label(root, folder):
+    """The campaign a run folder belongs to: the root itself, or its first sub-folder."""
+    if (root / "campaign_plan.json").exists():
+        return root.name
+    parts = folder.relative_to(root).parts
+    return parts[0] if len(parts) > 1 else root.name
+
+
 def progress(message):
     print(message, file=sys.stderr, flush=True)
 
@@ -111,16 +122,20 @@ def main():
     args = parser.parse_args()
 
     runs = defaultdict(list)
+    labels = {}
     for root in args.roots:
+        root = root.expanduser()
         progress(f"listing snapshots under {root} ...")
-        for path in root.expanduser().rglob("checkpoint_*.npz"):
+        for path in root.rglob("checkpoint_*.npz"):
             runs[path.parent].append(path)
+            labels.setdefault(path.parent, campaign_label(root, path.parent))
     total = sum(len(paths) for paths in runs.values())
     picked = {folder: pick_snapshots(paths, args.sample) for folder, paths in runs.items()}
     reading = sum(len(paths) for paths in picked.values())
     progress(f"{total:,} snapshots in {len(runs)} run folders; reading {reading:,} of them")
 
     flagged = done = 0
+    tally = Counter()
     last_report = time.monotonic()
     for folder, paths in sorted(picked.items()):
         snapshots = []
@@ -149,17 +164,24 @@ def main():
                 # Without rejection: about S^2 g^2 / 2 two-cycles and S^3 g^3 / 3 three-cycles.
                 expected = sum(n * n * gamma ** 2 / 2 + n ** 3 * gamma ** 3 / 3
                                for _, _, n in found)
-                verdict = "SUSPECT" if seen == 0 and expected > SUSPECT_EXPECTED else "ok"
+                if seen or expected <= SUSPECT_EXPECTED:
+                    verdict = "ok"
+                else:
+                    verdict = "SUSPECT" if len(found) >= SUSPECT_MIN_SNAPSHOTS else "unsure"
                 detail = (f"{seen}/{len(found)} snapshots hold a cycle <= {MAX_LENGTH} "
                           f"(about {expected:.0f} expected in all without rejection)")
-            flagged += verdict != "ok"
-            if verdict != "ok" or args.all:
-                rule = f"limit {limit}" if limit else "all cycles"
+            rule = f"limit {limit}" if limit else "all cycles"
+            tally[labels[folder], rule, verdict] += 1
+            flagged += verdict in ("BROKEN", "SUSPECT")
+            if verdict in ("BROKEN", "SUSPECT") or args.all:
                 print(f"{verdict:<8} {rule:<11} gamma {gamma:g}  {folder}\n         {detail}",
                       flush=True)
         if time.monotonic() - last_report >= PROGRESS_SECONDS:
             progress(f"  {done}/{len(picked)} runs checked, {flagged} flagged so far")
             last_report = time.monotonic()
+    print("\nruns per campaign, rule and verdict:")
+    for (label, rule, verdict), count in sorted(tally.items()):
+        print(f"  {label:<32} {rule:<11} {verdict:<8} {count:>5}")
     print(f"\n{len(runs)} run folders checked, {flagged} flagged.")
     return 1 if flagged else 0
 
