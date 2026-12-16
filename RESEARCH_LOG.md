@@ -1,5 +1,9 @@
 # Research log: emergence of diversity in a lichen-inspired lattice ecosystem
 
+**Current analysis** · [Results by question](analysis/meta_analysis.ipynb) · [Mathematical model](analysis/sim_manual_analysis.ipynb) · [Open tests](RESEARCH_QUESTIONS.md)
+
+Notebook and cell references in dated entries describe the versions used at the time. The four earlier notebooks are available in Git at `e6bc201`.
+
 This log records the project's reasoning, not its code. For each step it gives the question asked,
 why it was asked, what was done, what came out, and what that changed in the understanding. The
 engineering detail lives in [README.md](README.md), the analyses in [analysis/](analysis/), and the
@@ -1227,6 +1231,12 @@ do in the paper?
   first session was probably sound, but the runs are redone from scratch: there is no tool for
   rewinding a run to an earlier snapshot.
 
+#### 2026-12-16 20:37 · Combining the analyses and checking the model against the pilot
+
+- Recomputed the comparisons from 201 archived records plus the high-resolution capture. No new lattice runs. The early γ branches now exclude inherited history and the short October sweep ends at its last sample. At p = 0 the γ = 0.09 branch loses its own separated high mode, qualifying D19.
+- The manual retains the notebook's a = 7, k = 5, F_m0 = 4, distinct from the 2 December illustration. Its only equilibrium at p = 0.30, γ = 0.03 is (110.0, 6.24) to the precision shown. Both November Q3 seeds switch at this setting (D23).
+- The measure campaign now keeps one snapshot per million steps and the newest snapshot (`e6bc201`). The full sample series remains available. See [server imports](README.md#adding-server-results) for the cell2 exclusions.
+
 ---
 
 ## 2. Register of discoveries
@@ -1255,6 +1265,7 @@ do in the paper?
 | D20 | The high state's level scales roughly as 1/γ: γ·S_high = 2.5–4.2 for every high mode in D19, while S_high spans 36–108. Each species can then invade about three living species | Observed (the D19 modes; the settings also differ in p and cycle rule) | 12 Nov | D19, 12 Nov entry |
 | D21 | At γ = 0.03 with lengths 2–6 rejected, fresh runs reach the high state for p = 0.15–0.35 but not at p ≤ 0.1 or 0.4 within 100M. Within that window the high state's level falls with p (median 104–119 → about 30 species), also after √area scaling, while first rises come sooner (11–42M → 1–12M). Time spent high varies as much between seeds as with p | Observed (2 seeds per p) | 12 Nov | `nb campaign_analysis §6` |
 | D22 | The high state is metastable at every α. At α ≤ 0.002, 4 of 6 communities collapsed (6–213M after the branch) and none came back in 87–165M; at α = 0.0125 they collapse too, but parent B's rose again four times within 1–14M. Counted in arrivals, low α shortens the high state rather than lengthening it (370–12,800 arrivals against 7,400–28,700 and more) | Observed (1–2 runs per cell, two parents) | 12 Nov | `nb campaign_analysis §5` |
+| D23 | At p = 0.30, γ = 0.03, 56.2% of pilot samples fall outside S < 110, F ≤ 10. Median F is 12.5–12.7 while low and 9.5–9.8 while high. Check the ratio and domain before fitting. | Observed (2 seeds) | 16 Dec | `q3_p_ladder_g003/p0.3_s1` and `p0.3_s2`, seed root 6772 |
 
 **Relation to the paper.** D1, D2, D5 and D11 agree with it. D6 and D13 qualify its conclusion. In a
 habitat with blocked sites, high diversity arises at low γ with no cycle shorter than 7, and the patch
@@ -1269,55 +1280,7 @@ diverse state. D17 agrees with Uekermann et al. (2017), for whom γ sets which s
 
 ## 3. Open questions and hypotheses
 
-- **Q1. What breaks up the dominant patch in a rise?**
-  - One rise starts with two back-to-back linear chain relays: at 153.9494M and at 153.951M.
-  - Is that the typical trigger? Answering this needs more rises, and an automated classifier for
-    relay events: newcomer, follower, and whether the follower can invade the original species.
-- **Q2. Why do blocked sites replace short cycles?** *Hypothesis:*
-  - Blocked sites act as barriers that stop a sweep, or its follower, from reaching every remnant, so
-    chains leave islands more often.
-  - Blocked sites also shield islands from later sweeps.
-  - *Test:* how island survival depends on distance to blocked sites; and how often relays leave
-    islands at p = 0 compared with p = 0.3.
-- **Q3.** Answered 12 Nov: a window of p = 0.15–0.35 rather than a sharp optimum, with the highest
-  high state at its low end and the fastest rises at its high end (D21; see the 12 Nov 10:56 entry).
-  Comparing the time spent high across p would need more seeds.
-- **Q4.** Answered 12 Nov: slow decay, not bistability. The high state is metastable at every α, and
-  the hysteresis lies in the way up (D22; see the 12 Nov 10:56 entry, which also compares lifetimes
-  in arrivals).
-- **Q5.** Answered 11 Nov: γ acts through link density (D17; see the 11 Nov entry).
-- **Q6. Does the follower relation predict the direction of a switch?** Compare the share of relays
-  that leave islands with the share that erase them, over many rises and collapses.
-- **Q7. Comparison with paper Fig. 6.** Our rejection allows cycles from length 7, in the full
-  dynamics, whereas the paper's runs were quasistatic. Is the difference in outcome at p = 0 due to the
-  dynamics, or only to the rejection threshold?
-  - *Running since 9 Nov:* `q7_threshold_p0`, which covers the threshold half.
-  - *11 Nov:* the threshold alone does not explain the gap (D18). Still open:
-    - the quasistatic half;
-    - runs that start, as the paper's did, from a diverse state with Γ cleared.
-- **Q8. Is a switch a noise-driven escape in a two-variable system?** (frame of 12 Nov) *Tests:*
-  - dwell times in each state are exponential;
-  - counted in arrivals, switching rates depend on α only through the overlap ε = α·γ·τ_sweep;
-  - the drift in (S, F), estimated from the pooled `analysis.npz` series, has two stable zeros and
-    circulates, so rise and collapse take different paths;
-  - the per-arrival event probabilities, measured on the capture, reproduce that drift.
-  - *18 Nov:* a one-variable version with mechanisms, f(S) = 1 − r(S)/(1 − γS/K) (see the 18 Nov
-    entry). *Test:* measure r(S) and m(S) per relay with the classifier, and compare the drift they
-    give with the one measured from the series. *18 Nov, later:* the escape over the barrier,
-    ΔU = ∫ 2|f|/σ² dS and τ ∝ e^(ΔU), was worked through up to the waiting time (see the 16:06
-    entry). *19 Nov:* the waiting time is done. Dwell times are memoryless with mean τ = C⁻¹·e^(ΔU),
-    and the escape lasts N* = d/f ≪ τ, which would make switches sharp (see the 19 Nov entry).
-    *22–25 Nov:* the skew of single arrivals should make collapses easier than e^(−ΔU) predicts and
-    rises a gradual climb. *Test:* ΔS per arrival in each state, and the shape of S(t) in many
-    switches (see the 22–25 Nov entry). *25 Nov:* a two-variable version with F = P/S,
-    r = q^F and an F equation from islands made and eaten. It predicts a low state
-    S_low = S_c(1 − q) and a barrier that closes as p rises. *Test:* measure q(p) and b(p) per sweep
-    (see the 25 Nov entry). *26 Nov:* the phase plane with q(F, p) has two stable states and a saddle
-    at p = 0 (a = 10, b = 1.1), with the low state off F = 1 at (8.4, 1.28). For any p > 0 the low
-    state vanishes, against the 25 Nov prediction. G at F = 1 is the first suspect (see the 26 Nov
-    entry). *1–2 Dec:* G now counts broken patches only, through a logistic
-    s(F, p). The low state survives p > 0 and meets the saddle between p = 0.15 and 0.2, but S_low
-    is 16–47 at p = 0.05–0.15 and S_high rises with p (see the 1–2 Dec entry).
+The [question index](RESEARCH_QUESTIONS.md) tracks Q1–Q8 and the measurements needed for the model.
 
 ---
 
@@ -1337,12 +1300,7 @@ diverse state. D17 agrees with Uekermann et al. (2017), for whom γ sets which s
 - **No pocket is too small to matter:** a cut-off pocket, even a single site, keeps a species of its own
   until a newcomer lands on it. A few dozen cut-off sites therefore add a few dozen species to the
   count. Only runs whose usable sites form one cluster are kept.
-- **Two switch detectors:**
-  - The simulator keeps snapshots around swaps found with thresholds relative to each run's own level.
-  - `sim_analysis.ipynb` counts regimes with fixed thresholds of 10 and 50 species.
-  - Since 11 Nov, `campaign_analysis.ipynb` takes the lines from the modes of alike runs instead
-    (D19): in above 0.5·M1, out below 0.1·M1 (Uekermann et al. 2017).
-  - These do not always agree. Fixed lines suit only settings whose high mode is near 100 species.
+- **Switch detectors:** The simulator's retention rule, the capture's fixed 10/50 thresholds and the pooled mode rule answer different questions. The synthesis uses species modes for historical comparisons. The manual uses frozen boundary modes for new measurements.
 - **Cycle counts above length 4** are sampled estimates, and counts sum over snapshots.
 - **Speed changes are verified bit-exact:** every kernel change is checked against full trajectories,
   including the random-number state.
@@ -1364,10 +1322,10 @@ diverse state. D17 agrees with Uekermann et al. (2017), for whom γ sets which s
 | Early single runs (Aug–Sep), p = 0 and 0.05 only | `checkpoints/gamma_*`, `checkpoints/base_run`, `checkpoints/gamma_02_branch` |
 | Sweeps and grids (Oct) | `checkpoints/gamma_sweep_perc05_largest_…`, `checkpoints/no_short_cycles_*` |
 | Fresh α runs r3–r5 (analysis records only) | `checkpoints/alpha_p20_g003_fresh_rep3-5_analysis` |
-| Switch capture, features and videos | `E:\MasterProject\checkpoints\switches_p0.3_a0.0125_g0.03_20261029_150918_cd0568f6` |
-| Campaign of 9 Nov (45 runs: Q3–Q5, Q7, D3) | `E:\MasterProject\checkpoints\campaign_20261109_161426_f78322dc`; plan, status and log inside |
+| Switch capture, features and videos | `checkpoints/switches_p0.3_a0.0125_g0.03_20261029_150918_cd0568f6` |
+| Campaign of 9 Nov (45 runs: Q3–Q5, Q7, D3) | `checkpoints/campaign_20261109_161426_f78322dc`; plan, status and log inside |
 | All of the above, one snapshot per million (17 Nov) | `checkpoints/checkpoints_20261117.zip` (973 MB), unzipped copy in `E:\MasterProject\export_20261117\checkpoints`; unzip at the project root elsewhere. The 5 Nov export in `E:\MasterProject\export` lacks the campaign |
-| Analyses | [analysis/sim_notebook.ipynb](analysis/sim_notebook.ipynb), [analysis/sim_analysis.ipynb](analysis/sim_analysis.ipynb), [analysis/switch_analysis.ipynb](analysis/switch_analysis.ipynb), [analysis/campaign_analysis.ipynb](analysis/campaign_analysis.ipynb) (campaign of 9 Nov) |
+| Analyses | [Combined results](analysis/meta_analysis.ipynb) and [model](analysis/sim_manual_analysis.ipynb) |
 
 ---
 
@@ -1379,5 +1337,4 @@ Add each new step at the end of section 1, under a heading with the date and loc
 - the result, in numbers;
 - what it changes in the understanding.
 
-Then add any new finding to section 2 with its status, and move answered questions in section 3 to
-the timeline entry that answered them.
+Then add any new finding to section 2 with its status, and update the [question index](RESEARCH_QUESTIONS.md).

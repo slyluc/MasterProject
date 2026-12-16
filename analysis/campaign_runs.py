@@ -1,4 +1,4 @@
-"""Finished runs of the 9 Nov campaign and of the earlier batches, for campaign_analysis.ipynb.
+"""The November campaign and earlier reference series for meta_analysis.ipynb.
 
 Only campaign runs that campaign_status.json marks as done are opened. A running run rewrites
 its analysis.npz and checkpoints with os.replace, which fails on Windows while another process
@@ -15,15 +15,13 @@ rule), pooled over alpha, seed and parent; the paper found the high mode insensi
 import json
 from pathlib import Path, PureWindowsPath
 
-from matplotlib.lines import Line2D
 import numpy as np
 
 import sim_modules as MS
 
-CAMPAIGN = Path(r"E:\MasterProject\checkpoints\campaign_20261109_161426_f78322dc")
-CHECKPOINTS = Path(r"D:\Luc\ActualMasterProject\MasterProject\checkpoints")
+CHECKPOINTS = Path(__file__).resolve().parents[1] / "checkpoints"
+CAMPAIGN = CHECKPOINTS / "campaign_20261109_161426_f78322dc"
 SMOOTH_SIGMA = 20  # Gaussian width in tracked samples (0.2M steps) before the lines are applied.
-MARK_EVERY = 500  # Samples between the sparse identity markers on a line (5M steps).
 
 ENTER, EXIT = 0.5, 0.1  # Into the high state above ENTER x M1, out of it below EXIT x M1.
 KERNEL_SHARE = 0.12  # The species distribution is smoothed by 12% of the count (at least 1).
@@ -41,12 +39,12 @@ REFERENCE_BATCHES = (
     "alpha_p20_g003_fresh_rep3-5_analysis",
     "no_short_cycles_gamma_p30_from_g003_20261022_005553_5940261e",
 )
-# Early single runs on the full lattice, all cycles allowed, alpha = 0.0125 (folder: gamma).
-SINGLE_RUNS = {"gamma_07_alpha_0125": 0.07, "gamma_075_alpha_0125": 0.075,
-               "gamma_080_alpha_0125": 0.08, "gamma_090_alpha_0125": 0.09}
+# These old branches carry their parent's full history. Only pool the new interval.
+# Folder -> (gamma, branch timestep), see the 28 September log.
+SINGLE_RUNS = {"gamma_07_alpha_0125": (0.07, 0), "gamma_075_alpha_0125": (0.075, 100_000_000),
+               "gamma_080_alpha_0125": (0.08, 150_000_000), "gamma_090_alpha_0125": (0.09, 150_000_000)}
 
 PARENT_COLOR = "#52514e"  # References, parents and controls.
-BAND_COLOR = "#ecebe6"  # Between the exit and entry lines of the high state.
 SURFACE = "#fcfcfb"
 RESULT_STYLE = {
     "axes.spines.top": False, "axes.spines.right": False,
@@ -54,7 +52,7 @@ RESULT_STYLE = {
     "axes.titlesize": 10, "axes.labelsize": 9, "axes.titlelocation": "left",
     "xtick.color": PARENT_COLOR, "ytick.color": PARENT_COLOR,
     "xtick.labelsize": 8, "ytick.labelsize": 8,
-    "axes.grid": True, "grid.color": "#e1e0d9", "grid.linewidth": 0.6,
+    "axes.grid": True, "axes.axisbelow": True, "grid.color": "#e1e0d9", "grid.linewidth": 0.6,
     "legend.frameon": False, "legend.fontsize": 8, "figure.facecolor": "white",
 }
 
@@ -104,6 +102,11 @@ def pool_of(config):
 
 def _entry(config, folder, start, end, **labels):
     record = MS.load_analysis(folder)
+    if record is None:
+        raise FileNotFoundError(Path(folder) / "analysis.npz")
+    # The first short-cycle sweep was stopped around 33M of the planned 50M.
+    last = int(record["tracked_timesteps"][-1])
+    end = last if end is None else min(end, last)
     return {**labels, "config": config, "gamma": float(config["gamma"]),
             "alpha": float(config["alpha"]), "p": float(config.get("p") or 0.0),
             "rule": config.get("max_forbidden_cycle_length"), "pool": pool_of(config),
@@ -111,22 +114,21 @@ def _entry(config, folder, start, end, **labels):
             "usable_sites": int(record["usable_sites"]) if "usable_sites" in record else 40_000}
 
 
-def catalogue(root=CAMPAIGN):
-    """Every finished run: the done campaign runs and the reference runs, each over its own
+def catalogue(root=CAMPAIGN, checkpoints=CHECKPOINTS):
+    """The done campaign runs and the archived reference records, each over its observed
     interval. Returns (runs, campaign runs not done yet, status time)."""
     runs = []
     for name in REFERENCE_BATCHES:
-        folder = CHECKPOINTS / name
+        folder = Path(checkpoints) / name
         plan_ = json.loads((folder / "batch_plan.json").read_text(encoding="utf-8"))
         start = int((plan_.get("initial_state") or {}).get("timestep", 0))
         for config, job in batch_jobs(folder):
             runs.append(_entry(config, job, start, start + int(config["T"]), batch=name,
                                label=job.name, group=None, id=f"{name}/{job.name}"))
-    for name, gamma in SINGLE_RUNS.items():
+    for name, (gamma, start) in SINGLE_RUNS.items():
         config = {"gamma": gamma, "alpha": 0.0125, "p": 0.0, "max_forbidden_cycle_length": None}
-        entry = _entry(config, CHECKPOINTS / name, 0, 0, batch=name, label=name, group=None, id=name)
-        entry["end"] = int(entry["record"]["tracked_timesteps"][-1])
-        runs.append(entry)
+        runs.append(_entry(config, Path(checkpoints) / name, start, None,
+                           batch=name, label=name, group=None, id=name))
     planned, updated = campaign(root)
     waiting = [run for run in planned.values() if run["state"] != "done"]
     for run in planned.values():
@@ -168,6 +170,8 @@ def find_modes(samples):
     density /= density.sum() * step
     inner = np.arange(1, grid.size - 1)
     peaks = list(inner[(density[1:-1] > density[:-2]) & (density[1:-1] >= density[2:])])
+    if density[0] > density[1]:  # A single-species lattice has zero frozen bonds.
+        peaks.insert(0, 0)
     while True:
         valleys = [a + int(np.argmin(density[a:b + 1])) for a, b in zip(peaks, peaks[1:])]
         bounds = [0] + valleys + [grid.size - 1]
@@ -215,7 +219,7 @@ def state_lines(runs):
             item.update(kind="own", high_mode=high, source=key)
         info[key] = item
     own = {key: item for key, item in info.items() if item["kind"] == "own"}
-    low_ceiling = min(EXIT * item["high_mode"] for item in own.values())
+    low_ceiling = min((EXIT * item["high_mode"] for item in own.values()), default=0)
     for key, item in info.items():
         if item["kind"] is not None:
             continue
@@ -338,44 +342,3 @@ def load_done(groups, root=CAMPAIGN):
         done.append({**run, **summarise(record, start, int(run["target_timestep"]) - start),
                      "record": record})
     return done, waiting, updated
-
-
-# ------------------------------------------------------------------ drawing helpers
-
-def draw_trace(ax, run, color, marker, label, x=None, raw=True, lw=1.4, mark_every=MARK_EVERY):
-    """Raw living species faintly, the smoothed line on top, and sparse identity markers."""
-    x = run["elapsed"] if x is None else x
-    if raw:
-        ax.plot(x, run["diversity"], color=color, lw=0.4, alpha=0.25, zorder=2)
-    ax.plot(x, run["smoothed"], color=color, lw=lw, zorder=3, label=label, marker=marker,
-            markevery=mark_every, ms=5, mec="white", mew=0.6)
-
-
-def state_band(ax, runs):
-    """The exit-to-entry band of the high state. Runs sharing one pair of lines get one grey
-    band; differing lines are drawn per run in its colour (dashed: entry, dotted: exit)."""
-    pairs = {}
-    for run, color in runs:
-        lines = run["lines"] or {}
-        if "enter" in lines:
-            pairs.setdefault((lines["enter"], lines["exit"]), []).append(color)
-    if len(pairs) == 1:
-        (enter, exit_), = pairs
-        ax.axhspan(exit_, enter, color=BAND_COLOR, lw=0, zorder=0)
-        return
-    for (enter, exit_), colors in pairs.items():
-        ax.axhline(enter, color=colors[0], ls="--", lw=0.9, alpha=0.8, zorder=1)
-        ax.axhline(exit_, color=colors[0], ls=":", lw=0.9, alpha=0.8, zorder=1)
-
-
-def handle(color, marker, label, ls="-"):
-    """A legend entry: line plus marker."""
-    return Line2D([], [], color=color, marker=marker, ms=6, mec="white", mew=0.6, lw=1.4,
-                  ls=ls, label=label)
-
-
-def note(ax, lines, y=0.96):
-    """Small grey text at the right of a panel (top by default)."""
-    if lines:
-        ax.text(0.98, y, "\n".join(lines), transform=ax.transAxes, ha="right", va="top",
-                fontsize=8, color=PARENT_COLOR)

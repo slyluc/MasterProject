@@ -1,4 +1,4 @@
-"""Per-state measures of a switch capture (tools/run_switch_capture.py), for switch_analysis.ipynb.
+"""Per-state measures of a switch capture (tools/run_switch_capture.py), for meta_analysis.ipynb.
 
 One pass reads every kept state and records community, interaction-network and lattice
 measures, plus per-species values in a compressed-row layout: the species of state k are
@@ -200,8 +200,7 @@ def features_of(lattice, Gamma, species, introduced, timestep):
         front += np.bincount(a[forward], minlength=species.size)
         front += np.bincount(b[backward], minlength=species.size)
 
-    # A newcomer takes over the whole patch it lands in (it always invades that species), so a
-    # species with one patch is erased by an introduction landing anywhere on it.
+    # One patch leaves no spatial refuge if a sweep covers it completely.
     labels = patch_labels(lattice)
     rows_and_patches = np.unique(row[occupied] * lattice.size + labels[occupied])
     species_patches = np.bincount(rows_and_patches // lattice.size, minlength=species.size)
@@ -230,6 +229,27 @@ def features_of(lattice, Gamma, species, introduced, timestep):
         "in_degree": in_degree, "out_degree": out_degree, "in_largest_scc": in_largest,
         "patches_per_species": species_patches,
     }
+
+
+def establishment(features, horizon=100_000):
+    """Largest patch share and survival for each arrival with enough follow-up.
+
+    The first sample after arrival gives the patch share. A species already gone
+    by that sample counts as a loss. The capture resolves dates to one interval.
+    """
+    times, introduced = features["timestep"], features["introduced"]
+    new = np.arange(int(introduced[0]) + 1, int(introduced[-1]) + 1)
+    arrival = np.searchsorted(introduced, new)
+    # Species IDs increase monotonically and cannot reappear after extinction.
+    last = np.full(int(introduced[-1]) + 1, -1, dtype=np.int64)
+    rows = np.repeat(np.arange(len(times)), np.diff(features["offsets"]))
+    np.maximum.at(last, features["species_id"], rows)
+    step = times[1] - times[0]
+    if not np.all(np.diff(times) == step):
+        raise ValueError("Survival estimates need a regularly sampled capture")
+    keep = times[arrival] + horizon <= times[-1]
+    survived = (last[new] - arrival + 1) * step >= horizon
+    return features["largest_patch_share"][arrival[keep]], survived[keep]
 
 
 def _write_npz(path, arrays):

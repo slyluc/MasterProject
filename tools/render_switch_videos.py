@@ -1,7 +1,7 @@
 """Render MP4 videos of a switch capture's lattice.
 
 Two kinds of video:
-- Sampled (default): the rise and collapse windows of analysis/switch_analysis.ipynb
+- Sampled (default): the rise and collapse windows of analysis/meta_analysis.ipynb
   (switch_features.switch_points), padded on both sides, one frame per tracked sample (every
   1,000 steps by default).
 - Every step (--every-step): --frames consecutive steps centred on each given time.

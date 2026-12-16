@@ -1,5 +1,32 @@
 # Simulation framework
 
+## Research notebooks
+
+- [Diversity switches](analysis/meta_analysis.ipynb) brings together the sweeps, branches, November campaign and detailed switch capture. Start here for [Q1–Q8](RESEARCH_QUESTIONS.md).
+- [Mathematical model](analysis/sim_manual_analysis.ipynb) keeps the editable equations, phase portrait and noise model alongside tests against the simulations.
+
+Open either notebook from the project root or `analysis/`. Run all cells with the project
+environment. The saved figures can be read without data. To reproduce them, unpack the
+17 November archive under `checkpoints/` and retain the capture's `features.npz`.
+The notebooks read stored lattice results and never launch a campaign.
+
+### Adding server results
+
+Copy campaign folders directly under `checkpoints/`, including `campaign_plan.json`,
+`campaign_status.json` and each `<group>/<label>/job_*/analysis.npz` and `boundaries.csv`.
+Keep split plans beside the original campaign. The active plan determines membership.
+Rerun the notebooks. The synthesis adds a separate grid comparison. The manual switches
+from the November pilot to the measurement cohort without pooling the two.
+
+`analysis/model_data.py` opens completed jobs by default. For **offline copies only**,
+pass folder names such as `offline={"measure_20261202"}` to `data.server_runs` to include
+partial measurements. Grid comparisons require the full window. The [December audit](RESEARCH_LOG.md#2026-12-10-runs-on-cell2-ran-without-cycle-rejection-cause-and-fix-session-2026-12-10)
+excluded grid_s2 and the split-off measure jobs on cell2. Only after restarting those jobs
+from scratch and checking the new snapshots with `tools/check_cycle_rejection.py`, list
+their campaign folder names in `verified_redos`. Configuration metadata alone cannot detect
+that fault. The manual reports unresolved residence times if frozen-boundary data are
+incomplete or lack two separated modes.
+
 ## Setup
 
 ```powershell
@@ -274,8 +301,10 @@ priority, so the machine stays responsive.
 .\MSvenv\Scripts\python.exe tools/run_campaign.py --resume E:/MasterProject/checkpoints/CAMPAIGN --detach
 ```
 
-The campaign it defines is the one started on 2026-11-09 (`campaign_groups()`,
-described in `RESEARCH_LOG.md`). The dry run checks every starting state
+The default campaign is the one started on 2026-11-09. The December designs
+use `--campaign grid_s1`, `--campaign grid_s2` or `--campaign measure`.
+Measurement runs keep a snapshot per million steps and the newest one.
+The dry run checks every starting state
 against the fingerprint its earlier batches recorded. `--detach` starts the
 scheduler through WMI, outside the terminal's process tree, so it keeps
 running when the terminal or editor closes. Without it the scheduler runs in
@@ -297,17 +326,10 @@ file that another process holds open, so the run stops with an error. The
 scheduler then restarts it, but that costs one of its attempts. Read a run's
 files once it is done.
 
-`analysis/campaign_analysis.ipynb` analyses the 2026-11-09 campaign, which
-finished on 2026-11-12 with all 45 runs done. Part 1 defines the high and low
-states; then there is one part per question (Q5, Q7, the D3 redo, Q4, Q3), each
-with the question, how it was tested, figures and a short conclusion. Its
-loader, `analysis/campaign_runs.py`, reads `campaign_status.json` and opens only
-the runs marked done, so it is also safe to use while a campaign runs.
-
-High and low states come from the modes of alike runs, after Uekermann,
+For the archived runs, high and low states come from the modes of alike runs, after Uekermann,
 Mathiesen & Mitarai, Phys. Rev. E 95, 032409 (2017), §III B
-(`articles/PhysRevE.95.032409.md`). `campaign_runs.catalogue` gathers every
-finished run, from the campaign and the earlier batches. `state_lines` pools
+(`articles/PhysRevE.95.032409.md`). `analysis/campaign_runs.py` gathers the 45
+completed November jobs and the earlier archived series. `state_lines` pools
 runs with the same γ, p and cycle rule, over α, seed and parent, and finds the
 modes of their living-species distribution. A pool whose high mode M1 lies
 more than ten times above its low mode gets the paper's lines: a run enters the
@@ -339,20 +361,8 @@ Cycle settings are saved in checkpoints, analysis records and batch plans;
 resuming a batch restores the same rule and random stream. Generic continuation
 inherits the saved restriction and rejection limit when they are omitted.
 
-**Cell 11, the last cell in `analysis/sim_notebook.ipynb`, is ready to run on the
-32-core / 200 GB machine.** It starts fresh with one species per lattice,
-200x200 sites, `p=0.05`, largest-cluster filtering, `alpha=0.0125`,
-`T=50_000_000`, and tracking every 10,000 model time units. All 12 earlier
-gamma values, including `0.12`, have two repeats: **24 independent CPU
-workers and 24 runs**. Each run has its own seed, fresh history and checkpoint
-folder. `BASE_SEED=67` reproduces the batch; change it for another batch.
-
-The cell prints its unique sweep folder before launching. Interrupt the cell
-to stop the workers. Set `RESUME_ROOT` to that existing folder and rerun
-cell 11 to continue the same sweep; completed runs are skipped. The cell is
-deliberately unexecuted in the saved notebook.
-
-An equivalent standalone runner is available:
+Use the standalone runner for the 24 fresh starts at p = 0.05, α = 0.0125
+and 12 values of γ. Its dry run shows the settings and destination.
 
 ```powershell
 .\MSvenv\Scripts\python.exe tools/run_no_short_cycles_sweep.py --workers 24 --dry-run
@@ -654,7 +664,7 @@ species IDs in the lattice.
 
 `tools/run_switch_capture.py` continues one run, keeps every state, and stops
 once the run has risen to the high regime and then fallen back. By default it
-continues the gamma = 0.03 control of the gamma swap in `analysis/sim_analysis.ipynb`
+continues the γ = 0.03 control of the parent B branches
 (p = 0.3, alpha = 0.0125, largest cluster, directed cycles 2-6 rejected) from
 its last state at t = 150M, keeping a state every 1,000 steps on E:.
 
@@ -671,7 +681,7 @@ uninterrupted run. The run is written in segment folders of 1M steps (1,000
 states each). Every state stores its run's history so far, so one folder of
 1,000-step states would grow with the square of their number.
 
-The capture is judged by the notebook's regime rule: living species every
+The capture uses its original stopping rule with living species every
 10,000 steps, Gaussian-smoothed with a width of 0.2M steps, high from reaching
 50 until falling to 10. A switch counts once the run is 0.8M steps past it,
 when later samples can no longer move it. The capture stops `--after-down`
@@ -691,20 +701,15 @@ with the same random sequence. `--max-steps` (default 200M) and
 `--min-free-gb` (default 20) stop the capture early. A resume may raise them,
 or `--after-down`, to continue it.
 
-`analysis/switch_analysis.ipynb` analyses a finished capture: living species
-and patches at full resolution, lattice snapshots around both switches, and
-measures of turnover, patch structure and the interaction network.
-`analysis/switch_features.py` computes those measures for every kept state
+`analysis/meta_analysis.ipynb` compares the two switch windows and newcomer survival.
+`analysis/switch_features.py` computes community and network measures for every kept state
 in parallel (about 70 s for 18,631 states with 8 processes) and caches them
 in the capture folder as `features.npz`. Building that cache needs every
 state, so a capture thinned by `tools/prune_checkpoints.py` keeps its cache
 and refuses to rebuild it. `switch_features.states_at` gives the state at any
 tracked times: a kept state is loaded and any other is replayed from the kept
 state before it. In a thinned capture each replay is up to a million steps,
-about ten minutes, so the notebook cells that draw lattices take that long.
-
-The notebooks live in `analysis/`. Their first code cell changes to the
-project root, so `sim_modules` and relative `checkpoints/` paths resolve.
+about ten minutes. The synthesis reads the cached features directly.
 
 `tools/render_switch_videos.py` renders the notebook's rise and collapse
 windows as MP4 videos in the capture's `videos/` folder, one frame per kept

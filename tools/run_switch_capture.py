@@ -1,12 +1,12 @@
 """Continue one run, keeping every state, until it has risen to and fallen from high diversity.
 
-The default continues the gamma = 0.03 control of the gamma swap in analysis/sim_analysis.ipynb
+The default continues the gamma = 0.03 control of the parent B branches
 (p = 0.3, alpha = 0.0125, largest cluster only, directed cycles of length 2-6 rejected) from
 its last state at t = 150M. The saved RNG is restored, so this is the control's own
 trajectory, recorded every 1,000 steps instead of every 10,000. Every state is kept.
 
 The run stops --after-down steps after it has first risen to the high regime and then fallen
-back to the low regime. Regimes follow analysis/sim_analysis.ipynb: living species on its
+back to the low regime. The original capture rule uses living species on a
 10,000-step grid, Gaussian-smoothed over 0.2M steps, high from reaching 50 until falling to 10.
 
 Preview: python tools/run_switch_capture.py --dry-run
@@ -41,7 +41,7 @@ DEFAULT_SOURCE = (PROJECT_ROOT / "checkpoints"
                   / "job_00001_seed_56052066336814670902865051663650190248")
 DEFAULT_PARENT = Path("E:/MasterProject/checkpoints")
 PLAN, PROGRESS, SERIES = "capture_plan.json", "progress.json", "series.npz"
-# The regime rule of analysis/sim_analysis.ipynb, judged on its sample grid. The plan keeps a
+# The original capture rule, judged on its sample grid. The plan keeps a
 # copy, so a capture is always judged by the rule it started with.
 REGIME_RULE = {"low": 10, "high": 50, "sample_every": 10_000, "smooth_sigma": 20}
 TRUNCATE = 4.0  # MS._gaussian_smooth's kernel reach, in widths.
@@ -85,7 +85,7 @@ def regime_switches(timesteps, diversity, rule):
 
     Samples on the rule's grid are smoothed, then walked: the run switches up on reaching
     ``high`` and down on falling to ``low``, and its start regime comes from the raw first
-    sample, as in analysis/sim_analysis.ipynb. Smoothing reads TRUNCATE widths ahead, so a
+    sample. Smoothing reads TRUNCATE widths ahead, so a
     switch closer than that to the newest sample can still move or vanish as the run goes on.
     """
     timesteps = np.asarray(timesteps, dtype=np.int64)
