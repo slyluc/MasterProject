@@ -25,6 +25,8 @@ Split:   python tools/run_campaign.py --split ROOT --keep 40 --output-root NEW  
          campaign: runs after the first 40 become campaign NEW, e.g. for another node)
 Reset:   python tools/run_campaign.py --reset ROOT --runs 'grid_s2/noshort_*'   (stopped
          campaign: those runs start from scratch on their own seed; old folders kept aside)
+Thin:    python tools/run_campaign.py --thin ROOT   (stopped campaign: its runs keep one
+         snapshot per million steps, and delete the surplus after the next --resume)
 
 --detach starts the scheduler outside this terminal (through WMI on Windows, in a new session
 on Linux), so it keeps running when the terminal or editor closes. Without it the scheduler runs
@@ -206,9 +208,10 @@ GRID_P = (0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4)
 GRID_GAMMA = (0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1)
 # The grid needs only the S, P and boundary series; the newest snapshot is kept for resuming.
 NEWEST_ONLY = {"retention": {"newest_only": True}}
-# Long runs keep a short window of snapshots around each detected switch (about 17 MB a
-# switch) so the lattices of many rises and collapses can be studied later.
-SWITCH_WINDOWS = {"retention": {"event_window": 250_000}}
+# Long runs keep one snapshot per million steps and the newest; MS.recreate_checkpoint rebuilds
+# any other exactly. (Until 2026-12-16 they kept +-250k steps around each switch, which filled the
+# 110 GB server quota; --thin changes a campaign made before then.)
+ONE_PER_MILLION = {"retention": {"keep_every": 1_000_000}}
 # Open-ended: far beyond what is meant to run; stop with --stop and continue with --resume.
 OPEN_ENDED = 1_000_000_000
 
@@ -235,7 +238,7 @@ def measure_groups():
     """Long runs for the (S, F) drift model: switch statistics, drift, noise, p and gamma."""
     def runs(gamma, p, seeds):
         return [{"label": f"g{gamma:g}_p{p:g}_s{index}", "mode": "fresh", "T": OPEN_ENDED,
-                 "config": _fresh(p, gamma, **NO_SHORT, **SWITCH_WINDOWS)}
+                 "config": _fresh(p, gamma, **NO_SHORT, **ONE_PER_MILLION)}
                 for index in range(1, seeds + 1)]
     return [{
         "group": "reference",
@@ -459,7 +462,9 @@ def run_child(root, run_id):
     else:
         state = None if run["mode"] == "fresh" else _load_source(root, plan, run["source"])
         if (folder / "batch_plan.json").exists():
-            result = MS.resume_simulations(folder, max_workers=1, initial_state=state)[0]
+            # The campaign plan's policy wins over the batch's own, so --thin reaches old runs.
+            result = MS.resume_simulations(folder, max_workers=1, initial_state=state,
+                                           retention=config.retention)[0]
         else:
             result = MS.run_simulations([config], kind=run["kind"], repeats=1,
                                         base_seed=run["base_seed"], max_workers=1,
@@ -834,6 +839,39 @@ def reset_runs(root, patterns):
     return 0
 
 
+def thin_campaign(root):
+    """Make a stopped campaign's runs keep one snapshot per million steps, and their newest.
+
+    Only the plan changes here. Each run deletes its surplus snapshots at its first sample after
+    the next --resume. Runs that keep only their newest snapshot are left alone. The previous
+    plan is kept as campaign_plan_before_thin_<time>.json.
+    """
+    root = Path(root).expanduser().resolve()
+    try:
+        with MS._simulation_directory_lock(root, filename=".campaign.lock"):
+            plan = _read_json(root / PLAN)
+            changed = 0
+            for run in plan["runs"]:
+                old = run["config"].get("retention") or {}
+                if old.get("newest_only") or old == ONE_PER_MILLION["retention"]:
+                    continue
+                run["config"]["retention"] = dict(ONE_PER_MILLION["retention"])
+                changed += 1
+            if changed:
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                shutil.copy2(root / PLAN, root / f"campaign_plan_before_thin_{stamp}.json")
+                if not _write_json(root / PLAN, plan):
+                    raise RuntimeError(f"could not replace {root / PLAN}; is it open elsewhere?")
+    except RuntimeError as error:
+        if "already in use" in str(error):
+            raise SystemExit(f"the scheduler of {root} is running; stop it first with --stop "
+                             "and wait until it has exited") from error
+        raise
+    print(f"{changed} of {len(plan['runs'])} runs of {root} now keep one snapshot per million "
+          "steps. Surplus snapshots are deleted once the runs are resumed.")
+    return 0
+
+
 def warm_up():
     """Compile the simulation once, in this one process, before any run starts.
 
@@ -891,6 +929,9 @@ def parse_args(argv=None):
     action.add_argument("--reset", type=Path,
                         help="move the folders of a stopped campaign's runs matching --runs "
                              "aside, so they start again from scratch on their own seed")
+    action.add_argument("--thin", type=Path,
+                        help="make a stopped campaign's runs keep one snapshot per million "
+                             "steps; they delete the surplus after the next --resume")
     parser.add_argument("--runs", nargs="+", metavar="PATTERN",
                         help="with --reset: run ids or shell patterns, e.g. 'grid_s2/noshort_*'")
     action.add_argument("--warm-up", action="store_true", help=argparse.SUPPRESS)
@@ -921,6 +962,8 @@ def main(argv=None):
         return 0
     if args.reorder:
         return reorder_campaign(args.reorder)
+    if args.thin:
+        return thin_campaign(args.thin)
     if args.warm_up:
         return warm_up()
     if args.reset:

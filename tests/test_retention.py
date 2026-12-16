@@ -130,6 +130,16 @@ class RetentionTests(unittest.TestCase):
         _, survivors = self.write_snapshots(policy, timesteps, diversity)
         self.assertEqual(len(survivors), timesteps.size)
 
+    def test_keep_every_keeps_the_first_of_each_block_and_the_newest(self):
+        policy = MS.RetentionPolicy(keep_every=1000, detect_every=1)
+        timesteps, diversity = collapse_series(end=19_950, step=150)
+        retention, survivors = self.write_snapshots(policy, timesteps, diversity)
+        expected = {}
+        for timestep in timesteps.tolist():
+            expected.setdefault(timestep // 1000, timestep)
+        self.assertEqual(survivors, sorted({*expected.values(), int(timesteps[-1])}))
+        self.assertEqual(retention.events.size, 2)  # Swaps are still recorded.
+
     def test_never_deletes_an_uncounted_snapshot(self):
         # This is what makes the policy safe on directories written before
         # analysis records existed: no counts means no deletions.

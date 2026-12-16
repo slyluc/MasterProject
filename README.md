@@ -543,6 +543,8 @@ config.retention = MS.RetentionPolicy(keep_all=True)   # keep every snapshot
 | Field | Default | Meaning |
 |---|---|---|
 | `keep_all` | `False` | Keep every snapshot, as before. |
+| `newest_only` | `False` | Keep only the newest snapshot. |
+| `keep_every` | `0` | If positive, keep the first snapshot of each block of this much time and the newest, instead of the swap windows. |
 | `event_window` | `1_000_000` | Time kept on each side of a swap. |
 | `smooth_samples` | `5` | Moving-average width, in tracked samples. |
 | `reference_quantile` | `0.75` | Quantile taken as the high-regime level. |

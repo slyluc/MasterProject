@@ -614,7 +614,8 @@ def _process_resumed_simulation_job(job):
     return _execute_resumed_simulation_job(job, _BATCH_INITIAL_STATE)
 
 
-def resume_simulations(checkpoint_root, *, max_workers=None, initial_state=None):
+def resume_simulations(checkpoint_root, *, max_workers=None, initial_state=None,
+                       retention=None):
     """Resume a saved batch without changing its jobs, seeds or histories.
 
     Read the existing ``batch_plan.json`` and continue unfinished jobs from
@@ -624,6 +625,9 @@ def resume_simulations(checkpoint_root, *, max_workers=None, initial_state=None)
     For such jobs in a branched batch, pass the original shared starting state
     as ``initial_state``. New batch plans fingerprint that state to detect an
     accidental change. No new seeds or checkpoint folders are generated.
+
+    ``retention`` replaces the saved snapshot policy of every job for this call;
+    it changes which files are kept, never the trajectory.
 
     Validate every job and checkpoint before running any work. A corrupt newest
     checkpoint raises an error naming that file; it is never silently replaced
@@ -707,6 +711,8 @@ def resume_simulations(checkpoint_root, *, max_workers=None, initial_state=None)
                 if not isinstance(settings["retention"], Mapping):
                     raise ValueError("saved retention must be a mapping or null")
                 settings["retention"] = RetentionPolicy(**settings["retention"])
+            if retention is not None:
+                settings["retention"] = deepcopy(retention)
             config = SimulationConfig(**settings)
             _batch_integer(config.seed, "config.seed")
             if config.seed != seed or isinstance(config.seed, bool):
@@ -1373,10 +1379,15 @@ class RetentionPolicy:
     still needs its run-up. Set ``keep_all`` to restore the old behaviour of
     keeping every snapshot, or ``newest_only`` to keep just the snapshot a
     resume needs; swaps are then still recorded in the analysis record.
+    ``keep_every`` ignores the windows too, and keeps the first snapshot of
+    each block of that many time units beside the newest one. Any snapshot in
+    between can be rebuilt exactly with ``recreate_checkpoint``.
     """
 
     keep_all: bool = False
     newest_only: bool = False
+    # Keep the first snapshot of each block of this much time; 0 turns it off.
+    keep_every: int = 0
     # Simulation time kept on each side of a detected swap.
     event_window: int = 1_000_000
     # Width of the moving average applied before thresholding, in samples.
@@ -2282,17 +2293,27 @@ class _CheckpointRetention:
         if not timesteps.size:
             return []
         newest_timestep = int(timesteps[-1])
+        keep_every = 0 if self.policy.newest_only else int(self.policy.keep_every)
 
         removed = []
         survivors = []
+        previous_block = None
         for timestep, path in self._pending:
+            if keep_every > 0:
+                # _pending is in time order, so this is its block's first.
+                block = timestep // keep_every
+                first_of_block = block != previous_block
+                previous_block = block
+                survives = first_of_block or timestep >= newest_timestep
+            else:
+                survives = self._survives(timestep, newest_timestep)
             index = int(np.searchsorted(timesteps, timestep))
             counted = (
                 index < timesteps.size
                 and int(timesteps[index]) == timestep
                 and int(patches[index]) >= 0
             )
-            if not counted or self._survives(timestep, newest_timestep):
+            if not counted or survives:
                 survivors.append((timestep, path))
                 continue
             try:

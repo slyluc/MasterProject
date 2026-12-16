@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -93,6 +94,32 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual([run["label"] for run in waiting], ["continue"])
         branch = next(run for run in done if run["label"] == "branch")
         self.assertEqual((int(branch["times"][0]), branch["end_time"]), (2_000, 3_500))
+
+    def test_thin_prunes_an_interrupted_run_and_keeps_its_trajectory(self):
+        wide = {"retention": {"event_window": 1_000_000}}
+        groups = [{"group": "g", "question": "q", "design": "d", "runs": [
+            {"label": "long", "mode": "fresh", "T": 4_000, "config": small(**wide)}]}]
+        root, plan = campaign.create_campaign(self.base / "thin", groups, {}, seed_root=5)
+        run = plan["runs"][0]
+        self.assertEqual(campaign.run_child(root, run["id"]), 0)
+        job = next((root / "g" / "long").glob("job_*"))
+        expected = MS.load_checkpoint(job)
+        for path in job.glob("checkpoint_*.npz"):  # As if stopped at t = 2,500.
+            if MS._checkpoint_timestep(path) > 2_500:
+                path.unlink()
+        self.assertGreater(len(list(job.glob("checkpoint_*.npz"))), 20)
+
+        with mock.patch.dict(campaign.ONE_PER_MILLION, {"retention": {"keep_every": 1_000}}):
+            campaign.thin_campaign(root)
+        self.assertEqual(len(list(root.glob("campaign_plan_before_thin_*.json"))), 1)
+        self.assertEqual(campaign.run_child(root, run["id"]), 0)
+        kept = sorted(MS._checkpoint_timestep(path) for path in job.glob("checkpoint_*.npz"))
+        self.assertEqual([time for time in kept if time >= 1_000], [1_000, 2_000, 3_000, 4_000])
+        self.assertLessEqual(len(kept), 5)
+        resumed = MS.load_checkpoint(job)
+        for key in ("lattice", "Gamma", "diversity_history"):
+            np.testing.assert_array_equal(resumed[key], expected[key])
+        self.assertEqual(resumed["rng_state"], expected["rng_state"])
 
 
 if __name__ == "__main__":
