@@ -20,4 +20,6 @@ Start with the [combined results](analysis/meta_analysis.ipynb) or the [model an
 
 ### Measurements for the model
 
-Use the series to estimate changes in species S, patches per species F = P/S and extra patches I = P − S. For **s(F,p)** record the fraction of sweeps that break a patch. For **j(S,F)** count distinct islands exposed per sweep. Only event replays distinguish creation from erosion. Keep final-patch extinctions separate.
+At p = 0.30 and γ = 0.03, communities near nine patches per species gain extra patches at 10–19 species and lose them at 90–109. Separate seeds confirm both directions. The [December fit](analysis/sim_manual_analysis.ipynb) estimates changes in species S and extra patches I = P − S from starting S, F = P/S and active bonds A. Pooled upper species peaks follow about 2.3/γ from γ = 0.025 to 0.035. At 0.040 a second peak is unresolved.
+
+The [quasistatic pilot](REPLAY.md) counted 11,314 sweeps. With 80–109 species, q and r fell as fragmentation increased, while s stayed near 0.14. A single arrival always replaced the lone founder. Two introductions raised diversity in 57 of 60 paired tests. Test these patterns across the other settings, compare naturally isolated arrivals with controlled trials, and check how often long relaxations hit the cap.

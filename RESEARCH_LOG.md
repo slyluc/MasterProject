@@ -1237,6 +1237,29 @@ do in the paper?
 - The manual retains the notebook's a = 7, k = 5, F_m0 = 4, distinct from the 2 December illustration. Its only equilibrium at p = 0.30, γ = 0.03 is (110.0, 6.24) to the precision shown. Both November Q3 seeds switch at this setting (D23).
 - The measure campaign now keeps one snapshot per million steps and the newest snapshot (`e6bc201`). The full sample series remains available. See [server imports](README.md#adding-server-results) for the cell2 exclusions.
 
+#### 2026-12-18 00:53 · Which parts of the model survive the December measurements?
+
+- **Why.** The pilot exceeded the numerical bounds and the model predicted only one equilibrium at p = 0.30, γ = 0.03. Test the direction of change at matched fragmentation before choosing new functions.
+- **Source.** Offline download of 17 December, `D:\MasterProject\checkpoints\measure_20261202`, seed root 6775. Fit the 40 primary runs (five per setting, 1,218,233 intervals). Reserve 41 shorter runs from the sibling split plan for testing (212,339 intervals). The target is 1,000M steps. All records are partial.
+- **Audit.** The split runs with records have new batch plans dated 10–16 December, matching seeds, histories from one species at time zero and snapshots dated after their plans. Checked all 4,107 primary and 1,579 split networks with `tools.check_cycle_rejection.shortest_cycle`. None contained a forbidden cycle. Five split jobs had empty batch plans and no histories (p = 0.15 and 0.20 seeds 11–12, reference seed 14). Nine missing primary boundary samples remain missing. No simulated data were altered.
+- **Reference.** 52.6% of 148,086 states exceed the old range. At 8 ≤ F < 10 the mean change in I per expected arrival goes from +2.06 for 10–19 species to −1.08 for 90–109. All five seeds agree in sign. At twice the lag the rates are +1.55 and −0.91. The reserved runs give +1.88 and −0.82. The original island balance can only change magnitude with S below the pole.
+- **Spatial check.** Recounted patches on the last 20 whole-million snapshots per reference seed. In the 27 with 8 ≤ F < 10, single-patch species occupy 52.5% of sites on average. A mean patch count hides the most exposed prey. The area-weighted coverage calculation is a sensitivity test.
+- **Model.** The [manual](analysis/sim_manual_analysis.ipynb) fits species and extra-patch changes per expected arrival. At S = 60–79 and 8 ≤ F < 10, mean island drift goes from +2.05 at zero active bonds to −6.82 at 100–199. Adding starting activity improves prediction on the reserved runs at all eight settings. The compact fit reduces squared error by 10.0% for S and 12.9% for I versus zero change on the 14 reference restarts. The [coefficients](analysis/measure_fits.csv) describe 10,000-step intervals. Sweep probabilities and long-term stability remain open.
+
+#### 2026-12-18 01:23 · From net changes to individual sweeps
+
+- **Why.** The original island equation needs six event measurements. The supervisor suggested introducing at least two species together at low diversity to escape the one-species state under quasistatic dynamics.
+- **Pilot.** `checkpoints/replay_check_20261218`, seed root 6776, 15 starts across five primary reference runs from root 6775. Replayed 10,000 steps per start and matched archived S and P at all 15 endpoints. Ran separate quasistatic branches of up to 256 bursts. Scored 3,645 completed episodes with 11,314 directed-pair sweeps across protocols. Two relaxations reached one million successful replacements. Keep capped paths out of completed-event rates and report them separately.
+- **Low diversity.** On the same connected habitats reset to S = 1, diversity increased in 0/60 single and 57/60 double introductions. At S ≤ 10 in evolving communities, the corresponding counts were 6/69 and 46/69, with only two parent seeds represented. This is a burst comparison, not a per-arrival effect.
+- **First shapes.** In quasistatic single events at 80–109 species, q fell from 0.29 to 0.13 and r from 0.31 to 0.15 as F rose from about 7 to 13. The split frequency s stayed near 0.14. In 1,488 held-out introductions from four parents the mean absolute error of binned island drift was 5.91 with γj and 2.68 with measured erasure, growth on new ground and mergers. These exploratory estimates depend on the [sweep definitions](REPLAY.md).
+- **Server job.** Staged 800 audited snapshots for 1,600 independent tasks on three nodes. The full campaign has not been submitted. The [manual](analysis/sim_manual_analysis.ipynb) reads completed results via `REPLAY_DIR`.
+
+#### 2026-12-18 01:32 · Time and disk budget for the full replay
+
+- **Benchmark.** To size the job, ran 16 full-length tasks from `checkpoints/replay_20261218` (seed root 6776) in a temporary directory, using three local workers. For each of eight settings, chose starts near the first and third quartiles of S and alternated which included archive replay. Two paths hit the relaxation cap. No production results were written.
+- **Time.** Tasks averaged 23.0 CPU seconds locally. Replaying a 10,000-step window took about 7.8 CPU seconds here, versus about 16.7 seconds of simulation at the median December server rate of 2.16 million steps per hour. Scaling task times by that ratio across the 534/533/533 task queues gives roughly four minutes for computation under ideal scheduling. Allow **8–20 minutes after allocation** for startup, shared memory and storage contention, long tasks and the serial report. Actual throughput at 124 workers per node is unmeasured. The six-hour Slurm limit is a ceiling.
+- **Storage.** Compressed files averaged 25,542 bytes, projecting to 41 MB for 1,600 tasks. Allow **60–90 MB of new output** including tables and figures. The ZIP is 135 MB and expands to 831 MB. Reserve **2 GB shared** for the complete job with headroom. Each launcher also uses temporary local cache space.
+
 ---
 
 ## 2. Register of discoveries
@@ -1266,6 +1289,8 @@ do in the paper?
 | D21 | At γ = 0.03 with lengths 2–6 rejected, fresh runs reach the high state for p = 0.15–0.35 but not at p ≤ 0.1 or 0.4 within 100M. Within that window the high state's level falls with p (median 104–119 → about 30 species), also after √area scaling, while first rises come sooner (11–42M → 1–12M). Time spent high varies as much between seeds as with p | Observed (2 seeds per p) | 12 Nov | `nb campaign_analysis §6` |
 | D22 | The high state is metastable at every α. At α ≤ 0.002, 4 of 6 communities collapsed (6–213M after the branch) and none came back in 87–165M; at α = 0.0125 they collapse too, but parent B's rose again four times within 1–14M. Counted in arrivals, low α shortens the high state rather than lengthening it (370–12,800 arrivals against 7,400–28,700 and more) | Observed (1–2 runs per cell, two parents) | 12 Nov | `nb campaign_analysis §5` |
 | D23 | At p = 0.30, γ = 0.03, 56.2% of pilot samples fall outside S < 110, F ≤ 10. Median F is 12.5–12.7 while low and 9.5–9.8 while high. Check the ratio and domain before fitting. | Observed (2 seeds) | 16 Dec | `q3_p_ladder_g003/p0.3_s1` and `p0.3_s2`, seed root 6772 |
+| D24 | At F near nine, extra patches accumulate at low S and disappear at high S. Starting activity predicts additional loss at similar S and F. The original S-independent sign of island balance fails. | Observed (5 reference seeds, direction repeated in the separate batch) | 18 Dec | `measure_20261202`, seed root 6775 |
+| D25 | In a frozen connected one-species habitat with reciprocal links rejected, one forced invader replaces the resident. Two distinct introductions before relaxation can leave two species. | Observed (57/60 double trials increased S across five habitats at p = 0.30, γ = 0.03) | 18 Dec | `replay_check_20261218`, seed root 6776 |
 
 **Relation to the paper.** D1, D2, D5 and D11 agree with it. D6 and D13 qualify its conclusion. In a
 habitat with blocked sites, high diversity arises at low γ with no cycle shorter than 7, and the patch
@@ -1324,6 +1349,7 @@ The [question index](RESEARCH_QUESTIONS.md) tracks Q1–Q8 and the measurements 
 | Fresh α runs r3–r5 (analysis records only) | `checkpoints/alpha_p20_g003_fresh_rep3-5_analysis` |
 | Switch capture, features and videos | `checkpoints/switches_p0.3_a0.0125_g0.03_20261029_150918_cd0568f6` |
 | Campaign of 9 Nov (45 runs: Q3–Q5, Q7, D3) | `checkpoints/campaign_20261109_161426_f78322dc`; plan, status and log inside |
+| December measurements, exported 17 Dec | `D:\MasterProject\checkpoints\measure_20261202`, with sibling plan `measure_20261202_part2` |
 | All of the above, one snapshot per million (17 Nov) | `checkpoints/checkpoints_20261117.zip` (973 MB), unzipped copy in `E:\MasterProject\export_20261117\checkpoints`; unzip at the project root elsewhere. The 5 Nov export in `E:\MasterProject\export` lacks the campaign |
 | Analyses | [Combined results](analysis/meta_analysis.ipynb) and [model](analysis/sim_manual_analysis.ipynb) |
 

@@ -3,20 +3,48 @@
 ## Research notebooks
 
 - [Diversity switches](analysis/meta_analysis.ipynb) brings together the sweeps, branches, November campaign and detailed switch capture. Start here for [Q1–Q8](RESEARCH_QUESTIONS.md).
-- [Mathematical model](analysis/sim_manual_analysis.ipynb) keeps the editable equations, phase portrait and noise model alongside tests against the simulations.
+- [Mathematical model](analysis/sim_manual_analysis.ipynb) follows the December measurements from a sign reversal in patch growth to fitted equations and a test on separate seeds. The earlier equations and phase portrait remain editable.
+- [Event replay and quasistatic trials](REPLAY.md) measures q, r, s, b, j and m on three nodes. Section 7 of the manual shows the pilot and tests the revised island balance on held-out parents.
+
+For the default three-node replay at 124 workers per node, allow roughly **8–20 minutes**
+after allocation, including reporting. Expect **60–90 MB of new results**. Reserve 2 GB
+of shared space including the ZIP and unpacked inputs. The [research log](RESEARCH_LOG.md)
+records the benchmark and assumptions.
 
 Open either notebook from the project root or `analysis/`. Run all cells with the project
-environment. The saved figures can be read without data. To reproduce them, unpack the
-17 November archive under `checkpoints/` and retain the capture's `features.npz`.
+environment. The saved figures can be read without data. To rerun the synthesis, unpack
+the 17 November archive under `checkpoints/` and retain the capture's `features.npz`.
 The notebooks read stored lattice results and never launch a campaign.
+
+### Using the fitted model
+
+The [coefficient table](analysis/measure_fits.csv) works without the server archive.
+For example, start with 70 species, 560 extra patches (nine patches per species)
+and 150 active bonds. From the project root, run
+
+```python
+from analysis import measure_model as M
+
+coef = M.coefficients(p=.30, gamma=.03)
+rates = M.smooth_rates(coef, S=70, I=560, A=150)
+print(10_000 * .0125 * .03 * rates)  # expected changes in species and extra patches
+```
+
+Each row multiplies the columns 1, z, z², f, zf, 1[A > 0], a and za, where
+z = S/100, f = 1 + I/S − 10 and a = A/100. These local fits apply to one 10,000-step
+interval at the eight sampled settings. They require a measured starting activity.
+Use the notebook's two-variable fit when that count is missing.
 
 ### Adding server results
 
 Copy campaign folders directly under `checkpoints/`, including `campaign_plan.json`,
 `campaign_status.json` and each `<group>/<label>/job_*/analysis.npz` and `boundaries.csv`.
 Keep split plans beside the original campaign. The active plan determines membership.
-Rerun the notebooks. The synthesis adds a separate grid comparison. The manual switches
-from the November pilot to the measurement cohort without pooling the two.
+The synthesis adds a separate grid comparison. The manual uses the offline folder
+`D:\MasterProject\checkpoints\measure_20261202`. Set `MEASURE_DIR` to an offline campaign
+folder on another machine. Include the last 20 whole-million lattice snapshots per
+reference run to reproduce the patch distribution. After rerunning the manual,
+`M.export_fits(root / "analysis/measure_fits.csv", fits)` updates the portable table.
 
 `analysis/model_data.py` opens completed jobs by default. For **offline copies only**,
 pass folder names such as `offline={"measure_20261202"}` to `data.server_runs` to include
@@ -24,8 +52,13 @@ partial measurements. Grid comparisons require the full window. The [December au
 excluded grid_s2 and the split-off measure jobs on cell2. Only after restarting those jobs
 from scratch and checking the new snapshots with `tools/check_cycle_rejection.py`, list
 their campaign folder names in `verified_redos`. Configuration metadata alone cannot detect
-that fault. The manual reports unresolved residence times if frozen-boundary data are
-incomplete or lack two separated modes.
+that fault. The 41 split measurement runs with data in the [17 December download](RESEARCH_LOG.md)
+passed these checks. The manual
+recognises the audited status timestamps and uses the split runs for testing only.
+For a new download, rerun `python tools/check_cycle_rejection.py --sample 0 PATH`
+and verify the restart history before updating the audited dates in the setup cell.
+The manual leaves residence times unresolved when frozen boundaries are incomplete
+or the two modes fail the separation rule.
 
 ## Setup
 

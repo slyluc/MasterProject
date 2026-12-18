@@ -13,23 +13,32 @@ MEASURE = {"reference", "p_ladder", "gamma_ladder"}
 GRID = {"grid_s1", "grid_s2"}
 
 
-def frozen_length(folder, record):
-    """Match by time, since restarts repeat rows and the CSV omits the initial state."""
+def boundary_series(folder, record):
+    """Return frozen length and active bond count at the recorded times.
+
+    Restarts can repeat rows. Only the single-species initial state has known
+    counts without a CSV entry. Keep every other unmatched sample as missing.
+    """
     bonds = MS.load_boundaries(folder)
     if bonds is None:
-        return None
+        return None, None
     t = record["tracked_timesteps"]
-    result = np.full(t.size, np.nan)
+    frozen, active = np.full((2, t.size), np.nan)
     if t[0] == 0 and record["diversity_history"][0] == 1:
-        result[0] = 0
+        frozen[0] = active[0] = 0
     _, dest, src = np.intersect1d(t, bonds["timestep"], return_indices=True)
     if np.any(bonds["frozen"][src] + bonds["active"][src] != bonds["contact"][src]):
         raise ValueError(f"Inconsistent boundary counts in {folder}")
-    result[dest] = bonds["frozen"][src] / (2 * np.prod(record["lattice_shape"]))
-    return result
+    frozen[dest] = bonds["frozen"][src] / (2 * np.prod(record["lattice_shape"]))
+    active[dest] = bonds["active"][src]
+    return frozen, active
 
 
-def server_runs(groups, root=C.CHECKPOINTS, *, offline=(), verified_redos=()):
+def frozen_length(folder, record):
+    return boundary_series(folder, record)[0]
+
+
+def server_runs(groups, root=C.CHECKPOINTS, *, offline=(), verified_redos=(), campaigns=None):
     """Read fresh grid or measure campaigns. Return records and a count by disposition.
 
     Only name an immutable local copy in offline to include unfinished measurements.
@@ -39,6 +48,8 @@ def server_runs(groups, root=C.CHECKPOINTS, *, offline=(), verified_redos=()):
     runs, counts, seen = [], Counter(), set()
     for path in sorted(Path(root).glob("*/campaign_plan.json")):
         folder = path.parent
+        if campaigns is not None and folder.name not in campaigns:
+            continue
         plan = C.plan(folder)
         jobs = [job for job in plan["runs"] if job["group"] in groups]
         if not jobs:
@@ -88,9 +99,10 @@ def server_runs(groups, root=C.CHECKPOINTS, *, offline=(), verified_redos=()):
                 counts["no intervals"] += 1
                 continue
             seen.add(job["base_seed"])
+            frozen, active = boundary_series(files[0].parent, record)
             runs.append({**job, "record": record, "p": record["p"], "gamma": record["gamma"],
                          "alpha": record["alpha"], "rule": expected, "campaign": folder.name,
-                         "frozen": frozen_length(files[0].parent, record)})
+                         "frozen": frozen, "active": active})
             counts["complete" if complete else "offline partial"] += 1
     return runs, counts
 

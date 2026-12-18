@@ -2726,6 +2726,27 @@ def _has_introduction(draws, probability, forced_timesteps, timestep):
 
 
 @njit(cache=True)
+def _record_replacement(log, attempt, source, target):
+    """Row zero holds the length. Negative sources denote introductions."""
+    i = log[0, 0] + 1
+    if i >= len(log):
+        raise RuntimeError("Event replay buffer full. Increase the replay limit.")
+    log[i, 0], log[i, 1], log[i, 2] = attempt, source, target
+    log[0, 0] = i
+
+
+@njit(cache=True)
+def _front_present(lattice, neighbours, Gamma):
+    for site, a in enumerate(lattice):
+        if a >= 0:
+            for other in neighbours[site]:
+                b = lattice[other]
+                if b == -1 or (b >= 0 and a != b and Gamma[a, b]):
+                    return True
+    return False
+
+
+@njit(cache=True)
 def _run_compiled_simulation(
     slot_lattice,
     usable_sites,
@@ -2748,6 +2769,7 @@ def _run_compiled_simulation(
     track_every,
     max_forbidden_cycle_length=0,
     max_cycle_rejection_attempts=1_000_000,
+    event_log=None,
 ):
     """Execute sequential stochastic updates in compiled machine code."""
     total_sites = slot_lattice.size
@@ -2758,6 +2780,7 @@ def _run_compiled_simulation(
     diversity_history = np.empty(records, dtype=np.int64)
     record_index = 0
     flat_neighbours = neighbours.ravel()
+    tracing = event_log is not None and len(event_log) > 0
 
     for timestep in range(1, timesteps + 1):
         # Each code uniformly selects one of the N sites and one of its four
@@ -2794,6 +2817,9 @@ def _run_compiled_simulation(
                 target_slot = slot_lattice[target_site]
 
                 if target_slot == -1:  # Empty, usable site.
+                    if tracing:
+                        _record_replacement(event_log, (timestep-1)*total_sites + event,
+                                            source_site, target_site)
                     slot_lattice[target_site] = source_slot
                     species_counts[source_slot] += 1
                 elif (
@@ -2801,6 +2827,9 @@ def _run_compiled_simulation(
                     and target_slot != source_slot
                     and Gamma[source_slot, target_slot] != 0
                 ):
+                    if tracing:
+                        _record_replacement(event_log, (timestep-1)*total_sites + event,
+                                            source_site, target_site)
                     slot_lattice[target_site] = source_slot
                     species_counts[source_slot] += 1
                     species_counts[target_slot] -= 1
@@ -2824,6 +2853,12 @@ def _run_compiled_simulation(
                     rng.integers(0, usable_count)
                 ]
                 replaced_slot = slot_lattice[introduction_site]
+                if tracing:
+                    # Check before placing the newcomer. The preceding attempt may
+                    # have removed the very last active bond.
+                    code = -2 if _front_present(slot_lattice, neighbours, Gamma) else -1
+                    _record_replacement(event_log, (timestep-1)*total_sites + event,
+                                        code, introduction_site)
 
                 if free_count:
                     free_count -= 1
@@ -2987,6 +3022,7 @@ def _simulate_lattice(
     geometry_metadata=None,
     max_forbidden_cycle_length=None,
     max_cycle_rejection_attempts=1_000_000,
+    event_log=None,
 ):
     """Prepare state and run the exact sequential model in compiled code."""
     cycle_limit = _validate_cycle_rejection_options(
@@ -3001,6 +3037,8 @@ def _simulate_lattice(
     cycle_options = {
         "max_forbidden_cycle_length": int(cycle_limit or 0),
         "max_cycle_rejection_attempts": int(max_cycle_rejection_attempts),
+        # Always pass a contiguous int64 array to keep one compiled signature.
+        "event_log": np.empty((0, 3), dtype=np.int64) if event_log is None else event_log,
     }
     # update_Gamma is plain Python and reads None (not 0) as "no limit".
     update_options = {
@@ -3436,6 +3474,7 @@ def simulation_from_state(
     continue_history=None,
     max_forbidden_cycle_length=None,
     max_cycle_rejection_attempts=None,
+    event_log=None,
 ):
     """Run ``T`` additional time units from a result or saved checkpoint.
 
@@ -3452,6 +3491,14 @@ def simulation_from_state(
     species-introduced count start at the state's timestep, which keeps its
     original simulation time.
     """
+    if event_log is not None:
+        if progress or checkpoint_dir is not None:
+            raise ValueError("Event logging requires a single in-memory replay")
+        if (not isinstance(event_log, np.ndarray) or event_log.ndim != 2 or
+                event_log.shape[1] != 3 or len(event_log) < 1 or
+                event_log.dtype != np.int64 or not event_log.flags.c_contiguous):
+            raise ValueError("event_log must be a contiguous int64 array with three columns")
+        event_log[0, 0] = 0
     _validate_simulation_options(
         alpha, T, track_every, progress, populate_first_100
     )
@@ -3504,6 +3551,7 @@ def simulation_from_state(
         geometry_metadata=_percolation_metadata(state),
         max_forbidden_cycle_length=max_forbidden_cycle_length,
         max_cycle_rejection_attempts=max_cycle_rejection_attempts,
+        event_log=event_log,
     )
     if checkpoint_dir is None and pruning_source is not None:
         result["_cluster_pruning_source_directory"] = pruning_source
