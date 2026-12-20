@@ -1,0 +1,4 @@
+-r requirements.txt
+ipykernel>=6,<8
+jupyterlab>=4,<5
+matplotlib-inline>=0.1

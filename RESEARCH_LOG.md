@@ -1262,6 +1262,25 @@ do in the paper?
 
 ---
 
+#### 2026-12-20 · Which conclusions hold on the longer runs?
+
+- **Source.** Run `python tools/meeting_results.py --offline D:\MasterProject\meeting_20261220_222251` to recreate the report. The five plans yielded 441 usable histories. Five split measurements failed. No forbidden short cycle was found in the restricted runs. For 119 histories the newest lattice was one sample ahead. The overlapping histories matched exactly, so the final uncounted interval was omitted.
+- **Grid.** Rejecting cycles of length 2–6 lowered mean diversity at 86 of 90 settings over 50–100M steps in the first grid. The median change was −47.6 species. In the shared 22.5–45M window the two seeds agreed on the sign at 75 of 90 settings. The second grid remains partial.
+- **Patch balance.** At p = 0.30 and γ = 0.03, 52.6% of 176,215 primary states exceeded the old range. At 8 ≤ F < 10, mean ΔI per expected introduction went from +2.05 at 10–19 species to −1.15 at 90–109. Reserved runs gave +1.73 and −1.18. Giving each 0.25-wide F band equal weight gave +2.06 and −1.26 in the primary runs.
+- **Prediction.** The December 17 coefficients reduced squared error by 10.3% for S and 12.8% for I on 28,128 later reference intervals. The new fit used 40 primary runs and reserved 41. Adding starting activity improved patch prediction at all eight settings. The snapshot’s coefficients are in `meeting/measure_fits.csv`. The archived table is unchanged. Frozen-boundary gaps still prevent the residence-time analysis.
+- **Replay.** The five campaigns contained no new quasistatic tasks. The event curves in the initial report come from the 15-task December 18 pilot. [Single-node instructions](REPLAY.md#if-only-cell2-is-available) cover the separate 1,600 tasks.
+
+---
+
+#### 2026-12-21 · What survived the 30-minute extension?
+
+- **Evidence.** The 20 December replay includes 1,600 original and 10,060 additional tasks. The random streams are unique, but all paths descend from 800 starting lattices and 40 independent parents. The original 800 windows enter once. The combined report counted 6,316,474 completed episodes, 14,517,705 sweeps and 965 capped trials. Of these caps, 954 occurred during single introductions.
+- **Low diversity.** At p = 0.30 and γ = 0.03, diversity rose in 0 versus 5,501 of 5,828 paired one-species resets. In 40,375 evolving low-S pairs it rose in 3,331 single and 22,272 double trials. Both comparisons count whole bursts. The choice of ten species as a cutoff still needs testing.
+- **Event model.** At 80–109 species, as mean F rose from 7.22 to 13.17, q fell from 0.284 to 0.175 and r from 0.292 to 0.196. The split frequency stayed near 0.15. Near F = 9, first and later sweeps averaged 1.29 and 0.58 children. The measured cascade averaged 3.88 sweeps per newcomer even at 110–139 species. In all eight settings, counting erasures, new patches and mergers predicted the held-out mean patch change better than γj. Reference mean absolute error fell from 3.105 to 0.305 across five parents. Only 2,035 isolated archived episodes were scored across the eight settings. Transfer to ongoing simulations remains open.
+- **Revision.** The longer primary measurement histories resolve two pooled species peaks at γ = 0.025 and 0.030, but the earlier second peak at 0.035 no longer meets the threshold. Treat 2.3/γ as a guide through two points. The active [coefficient table](analysis/measure_fits.csv) now uses 20 December data. The [frozen 17 December table](analysis/measure_fits_20261217.csv) is used only for the later-interval check.
+
+---
+
 ## 2. Register of discoveries
 
 | ID | Finding | Status | First seen | Evidence |
@@ -1290,7 +1309,9 @@ do in the paper?
 | D22 | The high state is metastable at every α. At α ≤ 0.002, 4 of 6 communities collapsed (6–213M after the branch) and none came back in 87–165M; at α = 0.0125 they collapse too, but parent B's rose again four times within 1–14M. Counted in arrivals, low α shortens the high state rather than lengthening it (370–12,800 arrivals against 7,400–28,700 and more) | Observed (1–2 runs per cell, two parents) | 12 Nov | `nb campaign_analysis §5` |
 | D23 | At p = 0.30, γ = 0.03, 56.2% of pilot samples fall outside S < 110, F ≤ 10. Median F is 12.5–12.7 while low and 9.5–9.8 while high. Check the ratio and domain before fitting. | Observed (2 seeds) | 16 Dec | `q3_p_ladder_g003/p0.3_s1` and `p0.3_s2`, seed root 6772 |
 | D24 | At F near nine, extra patches accumulate at low S and disappear at high S. Starting activity predicts additional loss at similar S and F. The original S-independent sign of island balance fails. | Observed (5 reference seeds, direction repeated in the separate batch) | 18 Dec | `measure_20261202`, seed root 6775 |
-| D25 | In a frozen connected one-species habitat with reciprocal links rejected, one forced invader replaces the resident. Two distinct introductions before relaxation can leave two species. | Observed (57/60 double trials increased S across five habitats at p = 0.30, γ = 0.03) | 18 Dec | `replay_check_20261218`, seed root 6776 |
+| D25 | In a frozen connected one-species habitat with reciprocal links rejected, one forced invader replaces the resident. Two distinct introductions before relaxation can leave two species. | Confirmed in 5,501 of 5,828 reference double introductions across five parents | 18 Dec | Extended replay, seed root 6776 |
+| D26 | Rejecting cycles of length 2–6 reduced late mean diversity at 86 of 90 settings. Both seeds agreed on the direction at 75 settings in the shared window. | Complete first grid and partial second grid | 20 Dec | December grid, seed roots 6773 and 6774 |
+| D27 | The expanded patch balance reduced the error of held-out parent averages at all eight settings. | Completed quasistatic single introductions, five parents per setting | 20 Dec | Extended replay, section 7 of the manual |
 
 **Relation to the paper.** D1, D2, D5 and D11 agree with it. D6 and D13 qualify its conclusion. In a
 habitat with blocked sites, high diversity arises at low γ with no cycle shorter than 7, and the patch
@@ -1350,6 +1371,7 @@ The [question index](RESEARCH_QUESTIONS.md) tracks Q1–Q8 and the measurements 
 | Switch capture, features and videos | `checkpoints/switches_p0.3_a0.0125_g0.03_20261029_150918_cd0568f6` |
 | Campaign of 9 Nov (45 runs: Q3–Q5, Q7, D3) | `checkpoints/campaign_20261109_161426_f78322dc`; plan, status and log inside |
 | December measurements, exported 17 Dec | `D:\MasterProject\checkpoints\measure_20261202`, with sibling plan `measure_20261202_part2` |
+| Combined 20 December data and extended replay | `data/meeting_20261220_222251/` inside the portable ZIP, or `D:\MasterProject\meeting_20261220_222251` on the original PC |
 | All of the above, one snapshot per million (17 Nov) | `checkpoints/checkpoints_20261117.zip` (973 MB), unzipped copy in `E:\MasterProject\export_20261117\checkpoints`; unzip at the project root elsewhere. The 5 Nov export in `E:\MasterProject\export` lacks the campaign |
 | Analyses | [Combined results](analysis/meta_analysis.ipynb) and [model](analysis/sim_manual_analysis.ipynb) |
 

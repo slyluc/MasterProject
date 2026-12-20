@@ -18,6 +18,7 @@ __pycache__/
 
 # Saved checkpoints
 /checkpoints/
+/data/
 
 # Generated lattice animations
 /animations/

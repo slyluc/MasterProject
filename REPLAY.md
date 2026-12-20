@@ -1,5 +1,10 @@
 # Which sweeps create diversity?
 
+The completed run combines 1,600 original tasks and 10,060 additional paths. The
+800 archived windows are counted once. The combined data contain 6,316,474 completed
+episodes and 14,517,705 sweeps. See [the manual](analysis/sim_manual_analysis.ipynb)
+for the measured curves and the test across 40 parent runs.
+
 The job measures six parts of the original model and follows each relaxation until no directed invasion is possible. It keeps two experiments separate. The first restores the saved random stream for the next 10,000 steps. The second asks what a newcomer can do if the system has time to settle.
 
 ## Run on the server
@@ -42,12 +47,68 @@ python tools/run_replay.py status --out campaign
 python -m analysis.relay_model campaign
 ```
 
+### If only cell2 is available
+
+The node numbers select task groups. Running group 2 alone covers 533 tasks.
+From the unpacked `replay_server` directory on cell2, run all three groups
+in sequence with one worker pool. The report runs after the last group.
+
+```bash
+export PYTHON=/nbi/user-scratch/j/jqs943/MSvenv/bin/python WORKERS=124 MPLBACKEND=Agg
+nohup bash -ec 'for group in 1 2 3; do bash tools/replay_node.sh campaign "$group"; done; "$PYTHON" -m analysis.relay_model campaign' >> cell2-all.log 2>&1 < /dev/null &
+tail -n 15 cell2-all.log
+"$PYTHON" tools/run_replay.py status --out campaign
+```
+
+### Completion and recovery
+
 The job is complete at **534/534, 533/533 and 533/533**. Repeat the same launch commands after an interruption. Only unfinished tasks run again. A lock blocks a duplicate launcher on one shard. Each task publishes its compressed result by atomic rename. Stop the whole scheduler allocation or process group before restarting an interrupted shard. For a smaller test use `python tools/run_replay.py run --out campaign --node 1 --workers 2 --limit 2`. Those results carry over.
 
 - The worker limit defaults to 124 per node and respects Linux CPU affinity. Set `WORKERS=60` before the shell command to reduce it. The launcher restricts numerical libraries to one thread per process, gives each node a private temporary Numba cache and warms kernels before forking.
 - Each task has its own stream based on seed root 6776, original seed, start time, replica and burst. Scheduling order does not affect the results. Input hashes and the simulation code are checked. Keep the staged plan and code unchanged when resuming.
 - A capped relaxation stops that continuing path. A capped control is recorded and discarded. A replay endpoint mismatch or trace overflow fails the task. Inspect the node log before rerunning. A larger limit or changed protocol requires a new plan.
 - For an early look use `python -m analysis.relay_model campaign --partial`. This writes `campaign/preview` and reads only published task files. A complete report goes in `campaign/report`.
+
+## Add 30 minutes on cell2
+
+After all 1,600 original results are present, copy only the extension script
+from the project in Windows PowerShell. The original plan and code stay in place.
+
+```powershell
+scp .\tools\extend_replay.py cell1:/nbi/user-scratch/j/jqs943/replay_server/tools/
+```
+
+On cell2, from the existing shared deployment, run
+
+```bash
+cd /nbi/user-scratch/j/jqs943/replay_server
+nohup ../MSvenv/bin/python -u tools/extend_replay.py --minutes 30 --workers 124 >> extra.log 2>&1 < /dev/null &
+tail -n 10 extra.log
+../MSvenv/bin/python tools/extend_replay.py --status
+```
+
+The timer includes warmup. At the deadline the launcher stops dispatching work
+and lets active tasks finish. Look for `Finished in` at the end of `extra.log`.
+Repeating the command starts another budget and skips every completed task.
+An interrupted task restarts from its saved input. One launcher at a time
+can extend a given campaign.
+
+Each round adds one new quasistatic path per saved start. The order alternates
+settings and rotates parents to balance partial rounds. Replica numbers start at
+2 for the original two-replica plan. The 512-burst protocol, paired low-S trials
+and cap stay fixed. Only one archived window exists per starting state. New draws
+increase the number of trials within the original 40 parents.
+
+The launcher writes `campaign/extra/`. Use the updated local analysis to include
+the new data. The original server ZIP's analysis only reads `campaign/results/`.
+From Windows PowerShell, using the existing meeting folder, run
+
+```powershell
+.\MSvenv\Scripts\python.exe tools\meeting_results.py --fetch-replay 'D:\MasterProject\meeting_20261220_222251'
+```
+
+This refreshes the report using both sets of results. For a live preview during
+an extension, the fastest tasks may be overrepresented until the last ones finish.
 
 ## Read the results
 
@@ -105,7 +166,11 @@ print(R.predict(row))                   # species and extra patches per introduc
 print(R.predict(row, use_gamma_j=True)) # earlier erosion assumption
 ```
 
-To analyse the results locally, copy back `campaign/plan.json` and `campaign/results/`. Set `REPLAY_DIR` to that campaign folder before running section 7 of the mathematical manual. The staged snapshots are only needed for computation.
+For local analysis, copy `campaign/plan.json`, `campaign/results/` and `campaign/extra/` together.
+Run `python -m analysis.relay_model campaign` to regenerate the tables, or use the
+meeting download command above. The notebooks read these tables after checking the
+published tasks. The portable ZIP already contains them. Set `REPLAY_DIR` only when
+using another campaign. The staged starting lattices are needed to run simulations.
 
 ## Regenerate a different job
 

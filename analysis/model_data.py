@@ -78,33 +78,45 @@ def server_runs(groups, root=C.CHECKPOINTS, *, offline=(), verified_redos=(), ca
                 continue
             if len(files) != 1 or job["base_seed"] in seen:
                 raise ValueError(f"Duplicate job or seed at {base}")
-            record = MS.load_analysis(files[0])
-            config = job["config"]
-            t = record["tracked_timesteps"]
-            if not done and job["group"] in GRID and t[-1] < job["target_timestep"]:
-                counts["unfinished"] += 1
-                continue
-            complete = t[-1] == job["target_timestep"]
-            expected = 6 if job["group"] in MEASURE else config["max_forbidden_cycle_length"]
-            if (job["mode"] != "fresh" or t[0] != 0 or record["timestep"] != t[-1]
-                    or (done and not complete) or t[-1] > job["target_timestep"]
-                    or not np.all(np.diff(t) == record["track_every"])
-                    or record["track_every"] != config["track_every"]
-                    or not record["largest_cluster_only"] or record["populate_first_100"]
-                    or tuple(record["lattice_shape"]) != (200, 200)
-                    or C.pool_of(record) != C.pool_of(config) or record["alpha"] != config["alpha"]
-                    or record["max_forbidden_cycle_length"] != expected):
-                raise ValueError(f"Record and campaign design disagree at {base}")
-            if t.size < 2:
+            run = read_record(job, files[0], folder.name, done=done)
+            if run is None:
                 counts["no intervals"] += 1
                 continue
+            complete = run["record"]["timestep"] == job["target_timestep"]
+            if job["group"] in GRID and not complete:
+                counts["unfinished"] += 1
+                continue
             seen.add(job["base_seed"])
-            frozen, active = boundary_series(files[0].parent, record)
-            runs.append({**job, "record": record, "p": record["p"], "gamma": record["gamma"],
-                         "alpha": record["alpha"], "rule": expected, "campaign": folder.name,
-                         "frozen": frozen, "active": active})
+            runs.append(run)
             counts["complete" if complete else "offline partial"] += 1
     return runs, counts
+
+
+def read_record(job, path, campaign, *, done):
+    """Check a single active plan entry against its history after provenance checks.
+
+    The caller controls which plans, seeds and observation windows are eligible.
+    """
+    record = MS.load_analysis(path)
+    config = job["config"]
+    t = record["tracked_timesteps"]
+    complete = t[-1] == job["target_timestep"]
+    expected = 6 if job["group"] in MEASURE else config["max_forbidden_cycle_length"]
+    if (job["mode"] != "fresh" or t[0] != 0 or record["timestep"] != t[-1]
+            or (done and not complete) or t[-1] > job["target_timestep"]
+            or not np.all(np.diff(t) == record["track_every"])
+            or record["track_every"] != config["track_every"]
+            or not record["largest_cluster_only"] or record["populate_first_100"]
+            or tuple(record["lattice_shape"]) != (200, 200)
+            or C.pool_of(record) != C.pool_of(config) or record["alpha"] != config["alpha"]
+            or record["max_forbidden_cycle_length"] != expected):
+        raise ValueError(f"Record and campaign design disagree at {path}")
+    if t.size < 2:
+        return None
+    frozen, active = boundary_series(path.parent, record)
+    return {**job, "record": record, "p": record["p"], "gamma": record["gamma"],
+            "alpha": record["alpha"], "rule": expected, "campaign": campaign,
+            "frozen": frozen, "active": active}
 
 
 def coordinates(run):

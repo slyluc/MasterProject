@@ -1,10 +1,13 @@
 # Simulation framework
 
+**Using the full project ZIP on another PC?** Follow [Start here](START_HERE.md).
+The [meeting report](analysis/Meeting_review.html) opens offline. The notebooks include their executed figures.
+
 ## Research notebooks
 
-- [Diversity switches](analysis/meta_analysis.ipynb) brings together the sweeps, branches, November campaign and detailed switch capture. Start here for [Q1–Q8](RESEARCH_QUESTIONS.md).
+- [Diversity switches](analysis/meta_analysis.ipynb) connects the original sweeps and switch capture with the December grid, measurements and extended replay. Start here for [Q1–Q8](RESEARCH_QUESTIONS.md).
 - [Mathematical model](analysis/sim_manual_analysis.ipynb) follows the December measurements from a sign reversal in patch growth to fitted equations and a test on separate seeds. The earlier equations and phase portrait remain editable.
-- [Event replay and quasistatic trials](REPLAY.md) measures q, r, s, b, j and m on three nodes. Section 7 of the manual shows the pilot and tests the revised island balance on held-out parents.
+- [Event replay and quasistatic trials](REPLAY.md) measures q, r, s, b, j and m. Section 7 of the manual uses 11,660 tasks from 40 parents. The extended balance improved the held-out patch predictions at all eight settings.
 
 For the default three-node replay at 124 workers per node, allow roughly **8–20 minutes**
 after allocation, including reporting. Expect **60–90 MB of new results**. Reserve 2 GB
@@ -12,13 +15,14 @@ of shared space including the ZIP and unpacked inputs. The [research log](RESEAR
 records the benchmark and assumptions.
 
 Open either notebook from the project root or `analysis/`. Run all cells with the project
-environment. The saved figures can be read without data. To rerun the synthesis, unpack
-the 17 November archive under `checkpoints/` and retain the capture's `features.npz`.
-The notebooks read stored lattice results and never launch a campaign.
+environment. Both notebooks use the December export under `data/meeting_20261220_222251`
+or the original PC's copy. The synthesis also reads the historical archive and
+switch capture under `checkpoints/`. Neither notebook launches simulation jobs.
 
 ### Using the fitted model
 
-The [coefficient table](analysis/measure_fits.csv) works without the server archive.
+The [20 December coefficient table](analysis/measure_fits.csv) works without the server archive.
+The [17 December fit](analysis/measure_fits_20261217.csv) stays fixed for the later-interval test.
 For example, start with 70 species, 560 extra patches (nine patches per species)
 and 150 active bonds. From the project root, run
 
@@ -35,30 +39,58 @@ z = S/100, f = 1 + I/S − 10 and a = A/100. These local fits apply to one 10,00
 interval at the eight sampled settings. They require a measured starting activity.
 Use the notebook's two-variable fit when that count is missing.
 
-### Adding server results
+### December meeting report
 
-Copy campaign folders directly under `checkpoints/`, including `campaign_plan.json`,
-`campaign_status.json` and each `<group>/<label>/job_*/analysis.npz` and `boundaries.csv`.
-Keep split plans beside the original campaign. The active plan determines membership.
-The synthesis adds a separate grid comparison. The manual uses the offline folder
-`D:\MasterProject\checkpoints\measure_20261202`. Set `MEASURE_DIR` to an offline campaign
-folder on another machine. Include the last 20 whole-million lattice snapshots per
-reference run to reproduce the patch distribution. After rerunning the manual,
-`M.export_fits(root / "analysis/measure_fits.csv", fits)` updates the portable table.
+On the server, run `progress` on cell1. Leave the simulations stopped during
+the copy. The five plans share one checkpoints directory. No staging archive
+or restart is needed on any node.
 
-`analysis/model_data.py` opens completed jobs by default. For **offline copies only**,
-pass folder names such as `offline={"measure_20261202"}` to `data.server_runs` to include
-partial measurements. Grid comparisons require the full window. The [December audit](RESEARCH_LOG.md#2026-12-10-runs-on-cell2-ran-without-cycle-rejection-cause-and-fix-session-2026-12-10)
-excluded grid_s2 and the split-off measure jobs on cell2. Only after restarting those jobs
-from scratch and checking the new snapshots with `tools/check_cycle_rejection.py`, list
-their campaign folder names in `verified_redos`. Configuration metadata alone cannot detect
-that fault. The 41 split measurement runs with data in the [17 December download](RESEARCH_LOG.md)
-passed these checks. The manual
-recognises the audited status timestamps and uses the split runs for testing only.
-For a new download, rerun `python tools/check_cycle_rejection.py --sample 0 PATH`
-and verify the restart history before updating the audited dates in the setup cell.
-The manual leaves residence times unresolved when frozen boundaries are incomplete
-or the two modes fail the separation rule.
+From PowerShell in this project, run
+
+```powershell
+.\MSvenv\Scripts\python.exe tools\meeting_results.py
+```
+
+Approve SSH as usual. This creates a new dated folder in `D:\MasterProject`
+and prints the path to `meeting\index.html`. The download includes histories,
+boundaries, active plans, all saved interaction matrices, each latest lattice
+and up to 21 recent whole-million reference lattices. Use `--all-snapshots`
+for all saved lattices. This export is intended for analysis. Keep the
+originals on the server for restarting jobs.
+
+Use `--download-only` to defer analysis. To rerun offline, supply the printed
+folder containing `snapshot.json` to `tools\meeting_results.py --offline FOLDER`.
+Open `Meeting_review.html` in that folder for a portable report with embedded
+figures. The version in `meeting\index.html` also links to the data tables.
+The report keeps the two seeds separate, compares matched time windows,
+tests the December 17 coefficients on any new primary intervals and saves
+new fits alongside the report. The reserved runs never enter the fit.
+
+The [quasistatic replay](REPLAY.md) has its own status command. For a custom
+location, append `--replay /absolute/path/to/campaign` to the download command.
+If there are no published server tasks, the report labels the December 18
+pilot separately. It never submits jobs.
+
+After running the replay, use `tools\meeting_results.py --fetch-replay FOLDER`
+with the same Python interpreter and local meeting folder. This fetches only
+the replay plan and published results, then regenerates the combined report.
+
+### Updating the notebooks
+
+After importing another snapshot, set `MEETING_DIR` to the folder containing
+`snapshot.json` and regenerate the analysis before restarting the kernel. Keep
+the split plans beside the original campaign. The importer checks seeds, histories,
+restart dates and saved interaction matrices. It excludes failed jobs. The manual
+checks the audit against the active jobs and uses the split runs for testing only.
+The [December audit](RESEARCH_LOG.md#2026-12-10-runs-on-cell2-ran-without-cycle-rejection-cause-and-fix-session-2026-12-10)
+explains why the original cell2 runs were discarded.
+
+The synthesis compares the first grid over 50–100M steps and the two seeds over
+a common 22.5–45M window. The manual needs the last 20 whole-million reference
+snapshots to recount patches. It leaves residence times unresolved when frozen
+boundaries are incomplete or the two modes fail the separation rule. Use the
+saved tables in `meeting/` for the measurement and grid results, and
+`campaign/report/` for the sweep counts and errors.
 
 ## Setup
 

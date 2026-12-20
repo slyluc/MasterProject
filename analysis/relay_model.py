@@ -102,6 +102,30 @@ def original(S, F, p, gamma):
     return 1-C*q**F, C*(1.1*s-gamma*7*(F-1))
 
 
+def extra_tasks(directory, plan):
+    """Map new replica-major IDs to the original starts without reusing IDs."""
+    starts = len(plan["starts"])
+    for path in sorted((Path(directory) / "extra").glob("*.npz")):
+        task = int(path.stem)
+        if task < starts*plan["replicas"] or path.name != f"{task:07d}.npz":
+            raise ValueError(f"Unexpected extension task at {path}")
+        replica, start = divmod(task, starts)
+        yield task, path, start, replica
+
+
+def task_files(directory, plan, partial):
+    expected = len(plan["starts"])*plan["replicas"]
+    for i in range(expected):
+        path = directory/"results"/f"{i:07d}.npz"
+        if not path.exists():
+            if partial:
+                continue
+            raise ValueError(f"Missing task {i}. Finish all nodes or specify --partial.")
+        start, replica = divmod(i, plan["replicas"])
+        yield i, path, start, replica
+    yield from extra_tasks(directory, plan)
+
+
 def collect(directory, partial=False):
     """Stream per-task sufficient statistics. Replicas of a parent never become new seeds."""
     directory = Path(directory)
@@ -111,14 +135,7 @@ def collect(directory, partial=False):
     groups = defaultdict(lambda: defaultdict(lambda: np.zeros(len(COUNTS))))
     prey = defaultdict(lambda: np.zeros(7))
     audits, pairs, censored = [], [], []
-    expected = len(plan["starts"])*plan["replicas"]
-    for i in range(expected):
-        path = directory/"results"/f"{i:07d}.npz"
-        if not path.exists():
-            if partial:
-                continue
-            raise ValueError(f"Missing task {i}. Finish all nodes or specify --partial.")
-        start, replica = divmod(i, plan["replicas"])
+    for i, path, start, replica in task_files(directory, plan, partial):
         source = plan["starts"][start]
         p, gamma, seed = source["p"], source["gamma"], source["seed"]
         with np.load(path, allow_pickle=False) as data:
@@ -126,6 +143,10 @@ def collect(directory, partial=False):
                 raise ValueError(f"Unexpected result at {path}")
             ep, sw, cuts = data["episodes"], data["sweeps"], data["censored"]
             archive = json.loads(str(data["archive"]))
+            if replica >= plan["replicas"] and (
+                    int(data["start"]) != start or int(data["replica"]) != replica or archive
+                    or np.isin(ep["arm"], ["archive", "overlap"]).any()):
+                raise ValueError(f"Unexpected extension metadata or repeated archive at {path}")
         meta = dict(task=i, seed=seed, t=source["t"], replica=replica, p=p, gamma=gamma)
         audits.append(dict(**meta, episodes=len(ep), sweeps=len(sw), censored=len(cuts),
                            replayed=int(bool(archive)), **archive))

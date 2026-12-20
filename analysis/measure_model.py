@@ -129,6 +129,7 @@ def predict(rows, S, F, A=None):
 # For extra patches, the activity slope is constant across S.
 TERMS = ("base", "z", "z2", "f", "z_f", "any_active", "a", "z_a")
 TABLE = Path(__file__).with_name("measure_fits.csv")
+DEC17 = TABLE.with_name("measure_fits_20261217.csv")
 
 
 def smooth_design(S, F, A):
