@@ -1279,6 +1279,16 @@ do in the paper?
 - **Event model.** At 80–109 species, as mean F rose from 7.22 to 13.17, q fell from 0.284 to 0.175 and r from 0.292 to 0.196. The split frequency stayed near 0.15. Near F = 9, first and later sweeps averaged 1.29 and 0.58 children. The measured cascade averaged 3.88 sweeps per newcomer even at 110–139 species. In all eight settings, counting erasures, new patches and mergers predicted the held-out mean patch change better than γj. Reference mean absolute error fell from 3.105 to 0.305 across five parents. Only 2,035 isolated archived episodes were scored across the eight settings. Transfer to ongoing simulations remains open.
 - **Revision.** The longer primary measurement histories resolve two pooled species peaks at γ = 0.025 and 0.030, but the earlier second peak at 0.035 no longer meets the threshold. Treat 2.3/γ as a guide through two points. The active [coefficient table](analysis/measure_fits.csv) now uses 20 December data. The [frozen 17 December table](analysis/measure_fits_20261217.csv) is used only for the later-interval check.
 
+#### 2026-12-28 · Does the low-γ corner stay poor once pairs may arrive?
+
+- **Why (requested).** At p ≤ 0.05 and γ ≤ 0.03 the grid had one or two seeds per setting, and a switch out of the low state is too rare to sample.
+- **Rule.** An arrival that finds S ≤ 10 places two newcomers at distinct sites, as in the replay. Arrival times are unchanged, so the low state gets twice as many newcomers.
+- **Runs.** `tools/run_low_gamma_pairs.py`, seed root 6777, `low_gamma_pairs`: p = 0, 0.05 × γ = 0.02, 0.025, 0.03, both cycle rules, 100 seeds each, 100M steps, 200 × 200, α = 0.0125. The kernel jumps between successful invasions. With single arrivals it agrees statistically with `sim_modules` over 500 seeds in each of two small-lattice cases.
+- **All cycles allowed.** Mean species over 50–100M were 102.6, 223.0 and 206.8 at p = 0, and 185.6, 225.3 and 202.9 at p = 0.05. At γ = 0.02 only 36% (p = 0) and 64% (p = 0.05) of runs averaged above 50 species, so those means mix two groups.
+- **Cycles 2–6 rejected.** Means were 16.4–29.8 and 3–16% of runs averaged above 50. Most runs stayed low.
+- **Limit.** The low-state mean of about 12 follows the S ≤ 10 cutoff. In single-seed tests of 6M steps at p = 0, γ = 0.03 it was 2.0, 4.3, 6.1 and 12.1 with no pairs and cutoffs 1, 3 and 10. Do not compare it with the 3–4 species of the original grid.
+- **Report.** `analysis/low_gamma_grid.py` replaces those 12 cells in the grid figure. Short-cycle rejection then lowers the mean at 88 of 90 settings, median −56.7 species (before: 86 of 90, −47.6). The outlined cells use a different arrival rule from the rest.
+
 ---
 
 ## 2. Register of discoveries
@@ -1371,6 +1381,7 @@ The [question index](RESEARCH_QUESTIONS.md) tracks Q1–Q8 and the measurements 
 | Switch capture, features and videos | `checkpoints/switches_p0.3_a0.0125_g0.03_20261029_150918_cd0568f6` |
 | Campaign of 9 Nov (45 runs: Q3–Q5, Q7, D3) | `checkpoints/campaign_20261109_161426_f78322dc`; plan, status and log inside |
 | December measurements, exported 17 Dec | `D:\MasterProject\checkpoints\measure_20261202`, with sibling plan `measure_20261202_part2` |
+| Low-γ runs with paired arrivals (28 Dec) | `data/low_gamma_pairs/` inside the portable ZIP, or `D:\MasterProject\low_gamma_pairs` on the original PC |
 | Combined 20 December data and extended replay | `data/meeting_20261220_222251/` inside the portable ZIP, or `D:\MasterProject\meeting_20261220_222251` on the original PC |
 | All of the above, one snapshot per million (17 Nov) | `checkpoints/checkpoints_20261117.zip` (973 MB), unzipped copy in `E:\MasterProject\export_20261117\checkpoints`; unzip at the project root elsewhere. The 5 Nov export in `E:\MasterProject\export` lacks the campaign |
 | Analyses | [Combined results](analysis/meta_analysis.ipynb) and [model](analysis/sim_manual_analysis.ipynb) |

@@ -42,6 +42,7 @@ This can take several minutes. It should report 441 usable histories, 11,660 rep
 | `data/dec17/` | Earlier measurement export for testing the frozen December 17 fit |
 | `data/meeting_20261220_222251/` | Five December plans, records, boundary counts, saved networks and the meeting report |
 | `data/meeting_20261220_222251/campaign/` | Plan, 1,600 original results, 10,060 additional results and combined tables |
+| `data/low_gamma_pairs/` | 1,200 low-γ runs with paired arrivals, their summary and the updated grid figure |
 | `analysis/` | Executed notebooks, analysis modules and both coefficient tables |
 | `tools/` | Import, simulation and replay scripts, including the timed extension |
 
